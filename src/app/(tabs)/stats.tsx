@@ -4,21 +4,28 @@ import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Chip, Empty, PageTitle, SectionHeader } from '../../components/ui';
+import { pl, tr } from '../../lib/i18n';
 import { refresh } from '../../lib/semaine';
 import { discoveryReport, habits, topArtists, topTracks, type DiscoveryReport, type Habits, type Period, type TopRow } from '../../lib/stats';
 import { colors, fonts, radius, space, TAB_BAR_SPACE } from '../../theme';
 
 const PERIODS: { key: Period; label: string }[] = [
-  { key: 'week', label: '7 jours' },
-  { key: 'month', label: '30 jours' },
-  { key: 'all', label: 'Tout' },
+  { key: 'week', label: tr('7 jours', '7 days') },
+  { key: 'month', label: tr('30 jours', '30 days') },
+  { key: 'all', label: tr('Tout', 'All time') },
 ];
-const DAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+// Du lundi au dimanche.
+const DAYS = tr('LMMJVSD', 'MTWTFSS').split('');
+
+/** Pourcentage : « 42 % » en français, « 42% » en anglais. */
+const percent = (n: number) => tr(`${n} %`, `${n}%`);
 
 function duration(ms: number) {
   const min = Math.round(ms / 60000);
   if (min < 60) return `${min} min`;
-  return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
+  const h = Math.floor(min / 60);
+  const m = String(min % 60).padStart(2, '0');
+  return tr(`${h} h ${m}`, `${h}h ${m}m`);
 }
 
 export default function Stats() {
@@ -56,9 +63,9 @@ export default function Stats() {
 
         {h && (
           <View style={styles.tiles}>
-            <Tile value={duration(h.totalMs)} label="d'écoute" />
-            <Tile value={String(h.listens)} label="titres écoutés" />
-            <Tile value={h.listens + h.skips ? `${Math.round((100 * h.skips) / (h.listens + h.skips))} %` : '–'} label="passés vite" />
+            <Tile value={duration(h.totalMs)} label={tr("d'écoute", 'listening')} />
+            <Tile value={String(h.listens)} label={tr('titres écoutés', 'tracks played')} />
+            <Tile value={h.listens + h.skips ? percent(Math.round((100 * h.skips) / (h.listens + h.skips))) : '–'} label={tr('passés vite', 'skipped early')} />
           </View>
         )}
 
@@ -68,7 +75,7 @@ export default function Stats() {
             <View style={{ flexDirection: 'row', gap: 16 }}>
               {(['artists', 'tracks'] as const).map((v) => (
                 <Pressable key={v} onPress={() => setView(v)} hitSlop={8}>
-                  <Text style={[styles.toggle, view === v && { color: colors.text }]}>{v === 'artists' ? 'Artistes' : 'Titres'}</Text>
+                  <Text style={[styles.toggle, view === v && { color: colors.text }]}>{v === 'artists' ? tr('Artistes', 'Artists') : tr('Titres', 'Tracks')}</Text>
                 </Pressable>
               ))}
             </View>
@@ -83,20 +90,21 @@ export default function Stats() {
                   <Text style={styles.topLabel} numberOfLines={1}>{r.label}</Text>
                   {r.sub ? <Text style={styles.topSub} numberOfLines={1}>{r.sub}</Text> : null}
                 </View>
-                <Text style={styles.count}>{r.count} écoute{r.count > 1 ? 's' : ''}</Text>
+                <Text style={styles.count}>{tr(`${r.count} ${pl(r.count, 'écoute', 'écoutes')}`, `${r.count} ${pl(r.count, 'play', 'plays')}`)}</Text>
               </View>
             ))}
           </View>
         ) : (
-          <Empty icon="headset-outline" title="Pas encore d'écoute" text="Écoute de la musique dans Samsung Music, tes stats apparaîtront ici." />
+          <Empty icon="headset-outline" title={tr("Pas encore d'écoute", 'No listens yet')} text={tr('Écoute de la musique dans Samsung Music, tes stats apparaîtront ici.', 'Play some music in Samsung Music and your stats will show up here.')} />
         )}
 
         {h && h.totalMs > 0 && (
           <>
-            <SectionHeader title="Habitudes" />
+            <SectionHeader title={tr('Habitudes', 'Habits')} />
             <View style={[styles.group, { padding: 16 }]}>
               <Text style={styles.note}>
-                Tu écoutes surtout vers <Text style={{ color: colors.text, fontFamily: fonts.semibold }}>{bestHour} h</Text>
+                {tr('Tu écoutes surtout vers ', 'You listen most around ')}
+                <Text style={{ color: colors.text, fontFamily: fonts.semibold }}>{tr(`${bestHour} h`, `${bestHour}:00`)}</Text>
               </Text>
               <View style={styles.bars}>
                 {h.byHour.map((v, i) => (
@@ -120,14 +128,14 @@ export default function Stats() {
 
         {rep && rep.proposed > 0 && (
           <>
-            <SectionHeader title="Découvertes" />
+            <SectionHeader title={tr('Découvertes', 'Discoveries')} />
             <View style={styles.group}>
-              <Line label="Proposées" value={rep.proposed} first />
-              <Line label="Gardées au tri" value={rep.kept} pct={rep.kept / Math.max(1, rep.kept + rep.rejected)} />
-              <Line label="Téléchargées" value={rep.downloaded} />
-              <Line label="Écoutées en entier ensuite" value={rep.listenedAfter} pct={rep.listenedAfter / Math.max(1, rep.downloaded)} />
-              <Line label="Rangées dans ta musique" value={rep.inLibrary} />
-              <Line label="Supprimées" value={rep.deleted} />
+              <Line label={tr('Proposées', 'Suggested')} value={rep.proposed} first />
+              <Line label={tr('Gardées au tri', 'Kept when swiping')} value={rep.kept} pct={rep.kept / Math.max(1, rep.kept + rep.rejected)} />
+              <Line label={tr('Téléchargées', 'Downloaded')} value={rep.downloaded} />
+              <Line label={tr('Écoutées en entier ensuite', 'Played in full afterwards')} value={rep.listenedAfter} pct={rep.listenedAfter / Math.max(1, rep.downloaded)} />
+              <Line label={tr('Rangées dans ta musique', 'Moved to your library')} value={rep.inLibrary} />
+              <Line label={tr('Supprimées', 'Deleted')} value={rep.deleted} />
             </View>
           </>
         )}
@@ -151,7 +159,7 @@ function Line({ label, value, pct, first }: { label: string; value: number; pct?
       <Text style={styles.lineLabel}>{label}</Text>
       <Text style={styles.lineValue}>
         {value}
-        {pct !== undefined ? <Text style={styles.linePct}>{`  ${Math.round(pct * 100)} %`}</Text> : null}
+        {pct !== undefined ? <Text style={styles.linePct}>{`  ${percent(Math.round(pct * 100))}`}</Text> : null}
       </Text>
     </View>
   );

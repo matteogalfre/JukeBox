@@ -14,12 +14,16 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
+/** Aucune vidéo fiable pour ce titre : inutile de réessayer (repérée par son type, pas par son texte). */
+class NoVideoException(message: String) : IllegalStateException(message)
+
 /** yt-dlp + ffmpeg embarqués, tags ID3 depuis Deezer, rangement dans la musique du téléphone. */
 object Moteur {
   @Volatile
   private var ready = false
   private val lock = Any()
   private const val RESULTS = "telechargements.jsonl"
+  // Vrai dossier sur le téléphone : ne se traduit pas (les fichiers déjà là y restent).
   const val DISCOVERIES = "Music/JukeBox/Découvertes"
 
   fun init(context: Context) {
@@ -107,12 +111,12 @@ object Moteur {
 
   private fun safeName(text: String): String =
     text.replace(Regex("[<>:\"/\\\\|?*\\u0000-\\u001f]"), "-").replace(Regex("\\s+"), " ").trim(' ', '.').take(90)
-      .ifEmpty { "sans-titre" }
+      .ifEmpty { "sans-titre" } // nom de fichier, pas un texte affiché
 
   /** Télécharge, tague et range un titre. Renvoie l'adresse MediaStore du fichier. */
   fun download(context: Context, job: Job): Pair<String, String> {
     init(context)
-    val (video, _) = pick(job) ?: throw IllegalStateException("Aucune vidéo YouTube fiable trouvée")
+    val (video, _) = pick(job) ?: throw NoVideoException(tr("Aucune vidéo YouTube fiable trouvée", "No reliable YouTube video found"))
     val work = File(context.cacheDir, "jukebox").apply { mkdirs() }
     val stem = File(work, job.id)
     work.listFiles()?.filter { it.name.startsWith(job.id) }?.forEach { it.delete() }
@@ -129,7 +133,7 @@ object Moteur {
     YoutubeDL.getInstance().execute(request, processId = job.id, redirectErrorStream = false, callback = null)
 
     val raw = File(work, job.id + ".mp3")
-    if (!raw.exists()) throw IllegalStateException("Fichier mp3 introuvable après téléchargement")
+    if (!raw.exists()) throw IllegalStateException(tr("Fichier mp3 introuvable après téléchargement", "mp3 file missing after download"))
 
     // Tags ID3 depuis Deezer : c'est ce que Samsung Music affiche (titre, artiste, pochette).
     val tagged = File(work, job.id + ".tagged.mp3")
@@ -164,10 +168,10 @@ object Moteur {
       put(MediaStore.Audio.Media.IS_PENDING, 1)
     }
     val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-      ?: throw IllegalStateException("Impossible de créer le fichier dans la musique")
+      ?: throw IllegalStateException(tr("Impossible de créer le fichier dans la musique", "Couldn’t create the file in your music"))
     try {
       resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
-        ?: throw IllegalStateException("Écriture impossible")
+        ?: throw IllegalStateException(tr("Écriture impossible", "Couldn’t write the file"))
       resolver.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
     } catch (e: Exception) {
       resolver.delete(uri, null, null)

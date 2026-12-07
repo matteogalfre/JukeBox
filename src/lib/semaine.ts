@@ -7,6 +7,7 @@ import { DEMO } from '../data/demo';
 import { artistCache, db, getMeta, memo, setMeta, transaction, type Decision, type ProposalRow } from './db';
 import * as dz from './deezer';
 import { importListens, syncLibrary, syncPlaylists } from './ecoutes';
+import { tr } from './i18n';
 import { decay, genreFactor, isBlocked, listenValue, rotate, verdictScore } from './gout';
 import { submitListens } from './listenbrainz';
 import { artistKey, trackKey, weekKey } from './norm';
@@ -17,6 +18,7 @@ export const WEEKLY_COUNT = 15;
 export const SEARCH_COUNT = 10;
 export const KNOWN_SHARE = 0.3;
 export const WIFI_ONLY = true;
+// Dossier réel sur le téléphone : ne se traduit pas.
 const LIBRARY_DIR = 'Music/JukeBox';
 const DAY = 24 * 3600 * 1000;
 
@@ -195,7 +197,7 @@ export async function styleGroups(): Promise<StyleGroup[]> {
     const others = groups.reduce((a, g) => a + g.share, 0) || 1;
     const part = Math.min(0.5, fullListens / 100);
     groups.push({
-      name: 'Tes écoutes',
+      name: tr('Tes écoutes', 'Your listening'),
       size: fullListens,
       share: (others * part) / (1 - part),
       seeds: rotate(top, (s) => s.weight, 3, 6, 10),
@@ -209,7 +211,7 @@ export async function styleGroups(): Promise<StyleGroup[]> {
   if (liked.length >= 2) {
     const others = groups.reduce((a, g) => a + g.share, 0) || 1;
     const part = Math.min(0.3, liked.length / 30);
-    groups.push({ name: 'Tes coups de cœur', size: liked.length, share: (others * part) / (1 - part), seeds: rotate(liked, (s) => s.weight, 2, 5, 12) });
+    groups.push({ name: tr('Tes coups de cœur', 'Your favourites'), size: liked.length, share: (others * part) / (1 - part), seeds: rotate(liked, (s) => s.weight, 2, 5, 12) });
   }
   return groups.sort((a, b) => b.share - a.share);
 }
@@ -345,7 +347,7 @@ async function generate(batch: string, onProgress?: (m: string) => void) {
     list = DEMO;
   } else {
     const { seeds: s } = await seeds();
-    if (!s.length) throw new Error("Aucun artiste trouvé sur le téléphone. Vérifie l'accès à ta musique dans les réglages.");
+    if (!s.length) throw new Error(tr("Aucun artiste trouvé sur le téléphone. Vérifie l'accès à ta musique dans les réglages.", 'No artists found on the phone. Check music access in Settings.'));
     const ex = await exclusions();
     const fb = await feedback();
     const base = { ...ex, feedback: fb, blockedArtists: blocked(fb), cache: artistCache, memo, onProgress };
@@ -361,14 +363,14 @@ async function generate(batch: string, onProgress?: (m: string) => void) {
     const fresh: Proposal[] = [];
     const lbUser = await getMeta('lb_user');
     if (lbUser) {
-      onProgress?.('Ta Weekly Exploration');
+      onProgress?.(tr('Ta Weekly Exploration', 'Your Weekly Exploration'));
       const picks = await exploration({ ...base, onProgress: undefined }, lbUser, Math.round(newCount * 0.25)).catch(() => []);
       exclude(ex, picks);
       fresh.push(...picks);
     }
     const refs = await favoriteTracks();
     if (refs.length >= 3) {
-      onProgress?.('Titres dans la lignée des tiens');
+      onProgress?.(tr('Titres dans la lignée des tiens', 'Tracks like your favourites'));
       const want = Math.round(newCount * 0.45) - fresh.length;
       const picks = await similarTracks({ ...base, onProgress: undefined }, refs, want, await yourGenres(s)).catch(() => []);
       exclude(ex, picks);
@@ -380,7 +382,7 @@ async function generate(batch: string, onProgress?: (m: string) => void) {
     if (groups.length >= 2 && rest > 0) {
       const quota = quotas(new Map(groups.map((g) => [g.name, g.share])), rest);
       // Toutes les playlists en même temps (les réponses déjà en cache reviennent tout de suite).
-      onProgress?.('Choix des titres');
+      onProgress?.(tr('Choix des titres', 'Picking tracks'));
       const active = groups.filter((g) => (quota.get(g.name) ?? 0) > 0);
       const results = await Promise.all(
         active.map((g) =>
@@ -406,7 +408,7 @@ async function generate(batch: string, onProgress?: (m: string) => void) {
     }
     list = interleave(shuffle(fresh), known);
   }
-  if (!list.length) throw new Error('Pas de titre trouvé pour le moment. Vérifie ta connexion.');
+  if (!list.length) throw new Error(tr('Pas de titre trouvé pour le moment. Vérifie ta connexion.', 'No tracks found for now. Check your connection.'));
   await save(batch, 'weekly', list);
   await setMeta('batch_current', batch);
 }
@@ -420,7 +422,7 @@ export async function ensureWeek(onProgress?: (m: string) => void): Promise<stri
   }
 
   if (demoMode) await demoListens();
-  onProgress?.('Rangement de la semaine passée');
+  onProgress?.(tr('Rangement de la semaine passée', 'Tidying up last week'));
   await refresh(true);
   await cleanup();
   await generate(week, onProgress);
@@ -472,10 +474,10 @@ export async function discover(query: string, onProgress?: (m: string) => void):
     // Identifiants propres à la recherche, sinon la base les prend pour ceux du lundi.
     list = [...DEMO.slice(3), ...DEMO.slice(0, 3)].slice(0, SEARCH_COUNT).map((p) => ({ ...p, id: `${p.id}-${batch}`, trackKey: `${p.trackKey}-${batch}` }));
   } else {
-    onProgress?.(`Recherche de ${query}`);
+    onProgress?.(tr(`Recherche de ${query}`, `Searching for ${query}`));
     const found = await dz.searchAny(query);
     const artist = found.artists.find((a) => artistKey(a.name) === artistKey(query)) ?? found.tracks[0]?.artist ?? found.artists[0];
-    if (!artist) throw new Error(`Aucun artiste ne correspond à « ${query} ».`);
+    if (!artist) throw new Error(tr(`Aucun artiste ne correspond à « ${query} ».`, `No artist matches “${query}”.`));
     const ex = await exclusions();
     const fb = await feedback();
     const block = blocked(fb);
@@ -494,7 +496,7 @@ export async function discover(query: string, onProgress?: (m: string) => void):
       onProgress,
     });
   }
-  if (!list.length) throw new Error('Pas assez de titres proches pour cet artiste.');
+  if (!list.length) throw new Error(tr('Pas assez de titres proches pour cet artiste.', 'Not enough similar tracks for this artist.'));
   await save(batch, 'search', list);
   return batch;
 }
@@ -621,13 +623,13 @@ async function syncDownloads() {
       const r = JSON.parse(line) as { id: string; ok: boolean; final?: boolean; uri?: string; error?: string; at: number };
       if (!r.ok && r.final === false) {
         // Essai raté, un autre est prévu : on garde l'erreur pour l'afficher.
-        await d.runAsync('UPDATE proposals SET dl_error = ? WHERE id = ?', r.error ?? 'Erreur', r.id);
+        await d.runAsync('UPDATE proposals SET dl_error = ? WHERE id = ?', r.error ?? tr('Erreur', 'Error'), r.id);
         continue;
       }
       if (r.ok) {
         await d.runAsync("UPDATE proposals SET dl_status = 'done', uri = ?, dl_at = ?, dl_error = NULL WHERE id = ?", r.uri ?? null, r.at, r.id);
       } else {
-        await d.runAsync("UPDATE proposals SET dl_status = 'failed', dl_error = ? WHERE id = ?", r.error ?? 'Erreur', r.id);
+        await d.runAsync("UPDATE proposals SET dl_status = 'failed', dl_error = ? WHERE id = ?", r.error ?? tr('Erreur', 'Error'), r.id);
       }
     } catch { /* ligne illisible */ }
   }
@@ -673,12 +675,12 @@ export async function scheduleMonday() {
   const perm = await Notifications.requestPermissionsAsync();
   if (!perm.granted) return;
   await Notifications.setNotificationChannelAsync('lundi', {
-    name: 'Sélection du lundi',
+    name: tr('Sélection du lundi', 'Monday picks'),
     importance: Notifications.AndroidImportance.DEFAULT,
   });
   await Notifications.cancelAllScheduledNotificationsAsync();
   await Notifications.scheduleNotificationAsync({
-    content: { title: 'JukeBox', body: `Ta sélection de la semaine est prête : ${WEEKLY_COUNT} titres à écouter.` },
+    content: { title: 'JukeBox', body: tr(`Ta sélection de la semaine est prête : ${WEEKLY_COUNT} titres à écouter.`, `Your picks for the week are ready: ${WEEKLY_COUNT} tracks to listen to.`) },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
       weekday: 2,

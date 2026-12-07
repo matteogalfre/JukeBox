@@ -1,6 +1,7 @@
 // « Cerveau » de ListenBrainz sans compte : artistes similaires calculés sur les écoutes de
 // tous ses utilisateurs. Il faut l'identifiant MusicBrainz de l'artiste (MBID).
 import { getJson } from './http';
+import { tr } from './i18n';
 import { artistKey } from './norm';
 
 // MusicBrainz demande un User-Agent identifiable ; on reste générique.
@@ -17,7 +18,7 @@ export async function findMbid(name: string): Promise<string | null> {
     gapMs: 1100,
     headers: UA,
   });
-  if (res.error || !res.artists) throw new Error(res.error ?? 'MusicBrainz indisponible');
+  if (res.error || !res.artists) throw new Error(res.error ?? tr('MusicBrainz indisponible', 'MusicBrainz unavailable'));
   const key = artistKey(name);
   const hit = (res.artists ?? []).find((a) => a.score >= 90 && artistKey(a.name) === key);
   return hit?.id ?? null;
@@ -49,7 +50,7 @@ export async function findRecordings(artist: string, title: string): Promise<str
     `https://musicbrainz.org/ws/2/recording?query=${q}&limit=8&fmt=json`,
     { service: 'musicbrainz', gapMs: 1100, headers: UA },
   );
-  if (res.error || !res.recordings) throw new Error(res.error ?? 'MusicBrainz indisponible');
+  if (res.error || !res.recordings) throw new Error(res.error ?? tr('MusicBrainz indisponible', 'MusicBrainz unavailable'));
   const key = artistKey(artist);
   return res.recordings
     .filter((r) => r.score >= 90 && artistKey(r['artist-credit']?.[0]?.name) === key)

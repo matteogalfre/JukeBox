@@ -16,7 +16,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 
 class EcouteModule : Module() {
   private val context: Context
-    get() = appContext.reactContext ?: throw IllegalStateException("Contexte Android indisponible")
+    get() = appContext.reactContext ?: throw IllegalStateException(tr("Contexte Android indisponible", "Android context unavailable"))
 
   // Focus audio « durable » pris pendant le tri. expo-audio ne demande qu'un focus temporaire :
   // Samsung Music se croit alors juste interrompu et reprend dès qu'un extrait s'arrête (au

@@ -7,6 +7,7 @@
 // 4. Pour chaque artiste retenu, son titre le plus populaire que tu n'as pas encore,
 //    hors versions live.
 import * as dz from './deezer';
+import { tr } from './i18n';
 import * as lb from './listenbrainz';
 import { rotate } from './gout';
 import { artistKey, isLive, trackKey } from './norm';
@@ -219,7 +220,7 @@ export async function recommend(input: RecoInput): Promise<Proposal[]> {
   const capped = flat.map((w) => Math.min(w, 0.2 * flatTotal));
   const totalW = capped.reduce((a, w) => a + w, 0) || 1;
 
-  say('Lecture de tes écoutes');
+  say(tr('Lecture de tes écoutes', 'Reading your listens'));
   const seedInfos: (ArtistInfo & { w: number })[] = [];
   for (const [i, s] of seeds.entries()) {
     const info = await resolve(input, s.name);
@@ -253,7 +254,7 @@ export async function recommend(input: RecoInput): Promise<Proposal[]> {
     for (let n = 0; n < perArtist && known.length < knownCount; n++) {
       const pick = pickTrack(input, tracks, s.deezerId, taken);
       if (!pick) break;
-      const reason = input.seedTracks ? `De ${s.name}` : `Tu écoutes ${s.name}`;
+      const reason = input.seedTracks ? tr(`De ${s.name}`, `By ${s.name}`) : tr(`Tu écoutes ${s.name}`, `You listen to ${s.name}`);
       known.push(toProposal(pick.t, pick.id, pick.key, s.genre, reason, 'known'));
       taken.add(pick.key);
     }
@@ -264,7 +265,7 @@ export async function recommend(input: RecoInput): Promise<Proposal[]> {
   if (newCount <= 0) return known.slice(0, input.count);
 
   // --- Artistes nouveaux ---
-  say('Recherche d’artistes proches');
+  say(tr('Recherche d’artistes proches', 'Finding similar artists'));
   type Cand = { key: string; name: string; score: number; via: string; deezerId: number | null; mbid: string | null; both: number };
   const cands = new Map<string, Cand>();
   const blocked = input.blockedArtists ?? new Set<string>();
@@ -321,7 +322,7 @@ export async function recommend(input: RecoInput): Promise<Proposal[]> {
   let unknownGenre = 0;
   let looked = 0;
 
-  say('Choix des titres');
+  say(tr('Choix des titres', 'Picking tracks'));
   for (const c of ranked) {
     if (result.length >= newCount || looked >= Math.min(45, 8 + newCount * 4)) break;
     if ((perSeed.get(c.via) ?? 0) >= maxPerSeed) continue;
@@ -332,7 +333,7 @@ export async function recommend(input: RecoInput): Promise<Proposal[]> {
     try { tracks = await cached(input, `top15:${info.deezerId}`, 3 * DAY, () => dz.topTracks(info.deezerId!, 15)); } catch { continue; }
     const pick = pickTrack(input, tracks, info.deezerId, taken);
     if (!pick) continue;
-    const p = toProposal(pick.t, pick.id, pick.key, info.genre, `Proche de ${c.via}`, 'new');
+    const p = toProposal(pick.t, pick.id, pick.key, info.genre, tr(`Proche de ${c.via}`, `Similar to ${c.via}`), 'new');
     const g = info.genre;
     const room = g ? (quota.get(g) ?? 0) : unknownGenre < 2 ? 1 : 0;
     if (room > 0) {

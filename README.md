@@ -25,7 +25,7 @@ Made for people who listen to their own music files in Samsung Music, without a 
 
 Obtainium keeps the app up to date straight from this repository's releases. Android 11 or newer, arm64 phones.
 
-> The interface is in French for now.
+The app is in English and French and follows your phone's language.
 
 ## Features
 

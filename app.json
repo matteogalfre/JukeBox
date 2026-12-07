@@ -61,7 +61,18 @@
           }
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-localization",
+        {
+          "supportedLocales": {
+            "android": [
+              "en",
+              "fr"
+            ]
+          }
+        }
+      ]
     ],
     "backgroundColor": "#0A0A0A"
   }

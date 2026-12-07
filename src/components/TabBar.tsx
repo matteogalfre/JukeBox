@@ -7,14 +7,15 @@ import { useEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { tr } from '../lib/i18n';
 import { colors, fonts, gradients } from '../theme';
 import { tap, type IconName } from './ui';
 
 export const TABS: Record<string, { label: string; icon: string }> = {
-  index: { label: 'Semaine', icon: 'disc' },
-  chercher: { label: 'Chercher', icon: 'search' },
+  index: { label: tr('Semaine', 'This week'), icon: 'disc' },
+  chercher: { label: tr('Chercher', 'Search'), icon: 'search' },
   stats: { label: 'Stats', icon: 'stats-chart' },
-  reglages: { label: 'Réglages', icon: 'settings' },
+  reglages: { label: tr('Réglages', 'Settings'), icon: 'settings' },
 };
 
 const PAD = 6;

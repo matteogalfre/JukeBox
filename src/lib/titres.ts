@@ -3,6 +3,7 @@
 // - ta « Weekly Exploration » si tu as relié ton compte ListenBrainz.
 import * as dz from './deezer';
 import { DAY } from './gout';
+import { tr } from './i18n';
 import * as lb from './listenbrainz';
 import { artistKey, trackKey } from './norm';
 import { allowed, cached, resolve, toProposal, type Proposal, type RecoInput } from './reco';
@@ -100,7 +101,7 @@ export async function similarTracks(ctx: Ctx, refs: TrackRef[], count: number, g
       c.score += gain;
       if (gain > c.best) {
         c.best = gain;
-        c.reason = `Dans la lignée de « ${ref.title} »`;
+        c.reason = tr(`Dans la lignée de « ${ref.title} »`, `In the vein of “${ref.title}”`);
       }
       pool.set(key, c);
     }

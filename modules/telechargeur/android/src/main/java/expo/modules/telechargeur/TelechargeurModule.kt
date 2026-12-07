@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
 
 class TelechargeurModule : Module() {
   private val context: Context
-    get() = appContext.reactContext ?: throw IllegalStateException("Contexte Android indisponible")
+    get() = appContext.reactContext ?: throw IllegalStateException(tr("Contexte Android indisponible", "Android context unavailable"))
 
   private val tag = "jukebox-dl"
 

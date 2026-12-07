@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, AppState, Linking, PanResponder, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Ecoute from '../../modules/ecoute';
 import type { Decision, ProposalRow } from '../lib/db';
+import { tr } from '../lib/i18n';
 import { previewUrl } from '../lib/semaine';
 import { colors, fonts, gradients, radius, space, TAB_BAR_SPACE } from '../theme';
 import { IconButton, tap } from './ui';
@@ -44,8 +45,8 @@ function holdFocus(on: boolean) {
 const THRESHOLD = 110;
 
 function badge(row: ProposalRow) {
-  if (row.source === 'search') return row.kind === 'known' ? 'DE CET ARTISTE' : 'MÊME STYLE';
-  return row.kind === 'known' ? 'TU CONNAIS' : 'NOUVEL ARTISTE';
+  if (row.source === 'search') return row.kind === 'known' ? tr('DE CET ARTISTE', 'BY THIS ARTIST') : tr('MÊME STYLE', 'SIMILAR STYLE');
+  return row.kind === 'known' ? tr('TU CONNAIS', 'YOU KNOW THEM') : tr('NOUVEL ARTISTE', 'NEW ARTIST');
 }
 
 export default function SwipeDeck({ rows, total, onDecide }: Props) {
@@ -198,11 +199,11 @@ export default function SwipeDeck({ rows, total, onDecide }: Props) {
 
             <Animated.View style={[styles.stamp, styles.stampKeep, { opacity: keepOpacity }]}>
               <Ionicons name="heart" size={22} color={colors.accent} />
-              <Text style={[styles.stampText, { color: colors.accent }]}>Je garde</Text>
+              <Text style={[styles.stampText, { color: colors.accent }]}>{tr('Je garde', 'Keep')}</Text>
             </Animated.View>
             <Animated.View style={[styles.stamp, styles.stampReject, { opacity: rejectOpacity }]}>
               <Ionicons name="close" size={22} color={colors.coral} />
-              <Text style={[styles.stampText, { color: colors.coral }]}>Pas pour moi</Text>
+              <Text style={[styles.stampText, { color: colors.coral }]}>{tr('Pas pour moi', 'Not for me')}</Text>
             </Animated.View>
 
             <View style={styles.bottom}>
@@ -211,7 +212,7 @@ export default function SwipeDeck({ rows, total, onDecide }: Props) {
               <Text style={styles.reason} numberOfLines={1}>
                 {current.reason.includes(' · ') ? current.reason : [current.genre, current.reason].filter(Boolean).join('  ·  ')}
               </Text>
-              {previewError ? <Text style={styles.reason}>Extrait indisponible. Écoute-le sur YouTube.</Text> : null}
+              {previewError ? <Text style={styles.reason}>{tr('Extrait indisponible. Écoute-le sur YouTube.', 'Preview unavailable. Listen on YouTube.')}</Text> : null}
             </View>
             <View style={styles.track}>
               <View style={[styles.trackFill, { width: `${progress * 100}%` }]} />
@@ -221,10 +222,10 @@ export default function SwipeDeck({ rows, total, onDecide }: Props) {
       </View>
 
       <View style={styles.actions}>
-        <IconButton icon="close" label="Pas pour moi" size={30} color={colors.coral} style={styles.big} onPress={() => fling('reject')} />
-        <IconButton icon="logo-youtube" label="Écouter en entier sur YouTube" size={20} color={colors.muted} onPress={openYoutube} style={styles.small} />
-        <IconButton icon="checkmark-done" label="J'ai déjà ce titre" size={22} color={colors.sky} onPress={() => fling('have')} style={styles.small} />
-        <Pressable accessibilityLabel="Je garde" onPress={() => fling('keep')} style={({ pressed }) => pressed && { transform: [{ scale: 0.94 }] }}>
+        <IconButton icon="close" label={tr('Pas pour moi', 'Not for me')} size={30} color={colors.coral} style={styles.big} onPress={() => fling('reject')} />
+        <IconButton icon="logo-youtube" label={tr('Écouter en entier sur YouTube', 'Listen in full on YouTube')} size={20} color={colors.muted} onPress={openYoutube} style={styles.small} />
+        <IconButton icon="checkmark-done" label={tr("J'ai déjà ce titre", 'I already have this track')} size={22} color={colors.sky} onPress={() => fling('have')} style={styles.small} />
+        <Pressable accessibilityLabel={tr('Je garde', 'Keep')} onPress={() => fling('keep')} style={({ pressed }) => pressed && { transform: [{ scale: 0.94 }] }}>
           <LinearGradient colors={gradients.accent} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.big, styles.keep]}>
             <Ionicons name="heart" size={28} color={colors.onAccent} />
           </LinearGradient>

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Telechargeur, { type DownloadStatus } from '../../modules/telechargeur';
 import type { ProposalRow } from '../lib/db';
+import { tr } from '../lib/i18n';
 import { batchRows, decide, refresh, retry } from '../lib/semaine';
 import { colors, fonts, radius } from '../theme';
 import SwipeDeck from './SwipeDeck';
@@ -42,7 +43,7 @@ export function useBatch(batch: string) {
   return { rows, setRows, load, live, liveLoaded, unmetered };
 }
 
-export default function BatchView({ batch, onAgain, againLabel = 'Nouvelle sélection' }: { batch: string; onAgain?: () => void; againLabel?: string }) {
+export default function BatchView({ batch, onAgain, againLabel = tr('Nouvelle sélection', 'New picks') }: { batch: string; onAgain?: () => void; againLabel?: string }) {
   const { rows, setRows, load, live, liveLoaded, unmetered } = useBatch(batch);
   const pending = rows.filter((r) => !r.decision);
 
@@ -65,25 +66,28 @@ export default function BatchView({ batch, onAgain, againLabel = 'Nouvelle séle
   return (
     <View>
       <View style={styles.stats}>
-        <Stat value={kept.length} label="gardés" color={colors.accent} />
-        <Stat value={kept.filter((r) => r.dl_status === 'done').length} label="dans ta musique" color={colors.sky} />
-        <Stat value={rejected.length} label="passés" color={colors.muted} />
+        <Stat value={kept.length} label={tr('gardés', 'kept')} color={colors.accent} />
+        <Stat value={kept.filter((r) => r.dl_status === 'done').length} label={tr('dans ta musique', 'in your music')} color={colors.sky} />
+        <Stat value={rejected.length} label={tr('passés', 'skipped')} color={colors.muted} />
       </View>
       {onAgain && <PrimaryButton label={againLabel} icon="refresh" onPress={onAgain} style={{ marginTop: 14 }} />}
-      {onAgain && <Text style={styles.hint}>Tient compte de ce que tu viens de garder ou de passer.</Text>}
+      {onAgain && <Text style={styles.hint}>{tr('Tient compte de ce que tu viens de garder ou de passer.', 'Takes into account what you just kept or skipped.')}</Text>}
 
       {!unmetered && kept.some((r) => r.dl_status === 'queued') && (
         <View style={styles.notice}>
           <Ionicons name="wifi" size={18} color={colors.gold} />
           <Text style={styles.noticeText}>
-            Le réseau actuel n'est pas vu comme un Wi-Fi illimité. Les téléchargements partiront dès que ce sera le cas.
+            {tr(
+              "Le réseau actuel n'est pas vu comme un Wi-Fi illimité. Les téléchargements partiront dès que ce sera le cas.",
+              'The current network isn’t seen as unmetered Wi-Fi. Downloads will start as soon as it is.',
+            )}
           </Text>
         </View>
       )}
 
       {kept.length > 0 && (
         <>
-          <SectionHeader title="Gardés" />
+          <SectionHeader title={tr('Gardés', 'Kept')} />
           <View style={{ gap: 10 }}>
             {kept.map((r) => (
               <Row key={r.id} row={r} live={live.get(r.id)} liveLoaded={liveLoaded} onRetry={async () => { await retry(r); load(); }} />
@@ -93,7 +97,7 @@ export default function BatchView({ batch, onAgain, againLabel = 'Nouvelle séle
       )}
       {rejected.length > 0 && (
         <>
-          <SectionHeader title="Passés" />
+          <SectionHeader title={tr('Passés', 'Skipped')} />
           <View style={{ gap: 10 }}>
             {rejected.map((r) => (
               <Row key={r.id} row={r} />
@@ -129,29 +133,29 @@ function Row({ row, live, liveLoaded, onRetry }: { row: ProposalRow; live?: Down
 }
 
 function Status({ row, live, liveLoaded, onRetry }: { row: ProposalRow; live?: DownloadStatus; liveLoaded?: boolean; onRetry?: () => void }) {
-  if (row.decision === 'have') return <Pill icon="checkmark-done" text="Déjà là" color={colors.sky} bg={colors.skySoft} />;
-  if (row.outcome === 'library') return <Pill icon="library" text="Rangé" color={colors.accent} bg={colors.accentSoft} />;
-  if (row.outcome === 'deleted') return <Pill icon="trash-outline" text="Supprimé" color={colors.muted} bg={colors.surface2} />;
-  if (row.dl_status === 'done') return <Pill icon="checkmark" text="Prêt" color={colors.accent} bg={colors.accentSoft} />;
+  if (row.decision === 'have') return <Pill icon="checkmark-done" text={tr('Déjà là', 'Already have')} color={colors.sky} bg={colors.skySoft} />;
+  if (row.outcome === 'library') return <Pill icon="library" text={tr('Rangé', 'In library')} color={colors.accent} bg={colors.accentSoft} />;
+  if (row.outcome === 'deleted') return <Pill icon="trash-outline" text={tr('Supprimé', 'Deleted')} color={colors.muted} bg={colors.surface2} />;
+  if (row.dl_status === 'done') return <Pill icon="checkmark" text={tr('Prêt', 'Ready')} color={colors.accent} bg={colors.accentSoft} />;
   if (row.dl_status === 'failed')
     return (
       <Pressable onPress={onRetry} hitSlop={8}>
-        <Pill icon="refresh" text="Réessayer" color={colors.coral} bg={colors.coralSoft} />
+        <Pill icon="refresh" text={tr('Réessayer', 'Retry')} color={colors.coral} bg={colors.coralSoft} />
       </Pressable>
     );
   if (row.dl_status === 'queued') {
     if (live?.state === 'RUNNING')
-      return <Pill icon="download" text={live.step === 'prepare' ? 'Préparation' : 'Téléchargement'} color={colors.sky} bg={colors.skySoft} />;
-    if (live?.state === 'ENQUEUED' && live.attempts > 0) return <Pill icon="time" text="Nouvel essai" color={colors.gold} bg={colors.goldSoft} />;
-    if (live?.state === 'ENQUEUED') return <Pill icon="wifi" text="En file" color={colors.gold} bg={colors.goldSoft} />;
+      return <Pill icon="download" text={live.step === 'prepare' ? tr('Préparation', 'Preparing') : tr('Téléchargement', 'Downloading')} color={colors.sky} bg={colors.skySoft} />;
+    if (live?.state === 'ENQUEUED' && live.attempts > 0) return <Pill icon="time" text={tr('Nouvel essai', 'Retrying')} color={colors.gold} bg={colors.goldSoft} />;
+    if (live?.state === 'ENQUEUED') return <Pill icon="wifi" text={tr('En file', 'Queued')} color={colors.gold} bg={colors.goldSoft} />;
     // Plus suivi par Android (rare) : on propose de relancer.
     if (!live && liveLoaded)
       return (
         <Pressable onPress={onRetry} hitSlop={8}>
-          <Pill icon="refresh" text="Relancer" color={colors.coral} bg={colors.coralSoft} />
+          <Pill icon="refresh" text={tr('Relancer', 'Restart')} color={colors.coral} bg={colors.coralSoft} />
         </Pressable>
       );
-    return <Pill icon="wifi" text="En file" color={colors.gold} bg={colors.goldSoft} />;
+    return <Pill icon="wifi" text={tr('En file', 'Queued')} color={colors.gold} bg={colors.goldSoft} />;
   }
   return null;
 }

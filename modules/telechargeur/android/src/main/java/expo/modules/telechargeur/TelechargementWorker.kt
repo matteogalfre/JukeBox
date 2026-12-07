@@ -33,7 +33,7 @@ class TelechargementWorker(context: Context, params: WorkerParameters) : Corouti
     } catch (e: Exception) {
       val message = (e.message ?: e.javaClass.simpleName).take(300)
       // Pas de vidéo fiable : inutile de réessayer. Le reste (réseau, YouTube) : 3 essais.
-      val final = message.startsWith("Aucune vidéo") || runAttemptCount >= 2
+      val final = e is NoVideoException || runAttemptCount >= 2
       Moteur.appendResult(applicationContext, JSONObject()
         .put("id", job.id).put("ok", false).put("final", final).put("error", message)
         .put("at", System.currentTimeMillis()))

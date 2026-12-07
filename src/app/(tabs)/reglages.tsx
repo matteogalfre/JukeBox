@@ -7,6 +7,7 @@ import Telechargeur from '../../../modules/telechargeur';
 import Acces, { useAccess } from '../../components/Acces';
 import { Button, PageTitle, SectionHeader, type IconName } from '../../components/ui';
 import { db, getMeta, setMeta } from '../../lib/db';
+import { pl, tr } from '../../lib/i18n';
 import { validateToken } from '../../lib/listenbrainz';
 import { cleanup, demoMode, refresh, WEEKLY_COUNT } from '../../lib/semaine';
 import { colors, fonts, radius, space, TAB_BAR_SPACE } from '../../theme';
@@ -35,9 +36,9 @@ export default function Reglages() {
     try {
       const r = await Telechargeur.updateEngine();
       setEngine(r.version);
-      Alert.alert('yt-dlp', r.status === 'DONE' ? `Mis à jour en ${r.version}.` : 'Déjà à jour.');
+      Alert.alert('yt-dlp', r.status === 'DONE' ? tr(`Mis à jour en ${r.version}.`, `Updated to ${r.version}.`) : tr('Déjà à jour.', 'Already up to date.'));
     } catch (e) {
-      Alert.alert('yt-dlp', `La mise à jour a échoué : ${(e as Error).message}`);
+      Alert.alert('yt-dlp', tr(`La mise à jour a échoué : ${(e as Error).message}`, `Update failed: ${(e as Error).message}`));
     } finally {
       setUpdating(false);
     }
@@ -45,41 +46,50 @@ export default function Reglages() {
 
   const tidy = async () => {
     const r = await cleanup();
-    Alert.alert('Ménage', `${r.kept} titre(s) rangé(s), ${r.deleted} supprimé(s).`);
+    Alert.alert(
+      tr('Ménage', 'Clean-up'),
+      tr(
+        `${r.kept} ${pl(r.kept, 'titre rangé', 'titres rangés')}, ${r.deleted} ${pl(r.deleted, 'supprimé', 'supprimés')}.`,
+        `${r.kept} ${pl(r.kept, 'track', 'tracks')} moved to your library, ${r.deleted} deleted.`,
+      ),
+    );
   };
 
   return (
     <View style={styles.screen}>
-      <PageTitle title="Réglages" subtitle={demoMode ? 'Démo : rien n’est suivi ni téléchargé' : undefined} />
+      <PageTitle title={tr('Réglages', 'Settings')} subtitle={demoMode ? tr('Démo : rien n’est suivi ni téléchargé', 'Demo: nothing is tracked or downloaded') : undefined} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: space.page, paddingBottom: TAB_BAR_SPACE + insets.bottom }} showsVerticalScrollIndicator={false}>
         {state && <Acces state={state} onChange={check} />}
 
-        <SectionHeader title="Fonctionnement" />
+        <SectionHeader title={tr('Fonctionnement', 'How it works')} />
         <View style={styles.group}>
-          <Row icon="calendar" label="Sélection" value={`${WEEKLY_COUNT} titres, lundi 8 h`} first />
-          <Row icon="radio" label="Lecteur suivi" value="Samsung Music" />
-          <Row icon="git-branch" label="Mélange" value="70 % de nouveaux" />
-          <Row icon="musical-note" label="Format" value="mp3 320 kbit/s" />
-          <Row icon="wifi" label="Téléchargement" value="Wi-Fi seulement" />
-          <Row icon="folder" label="Dossier" value="Music/JukeBox/Découvertes" />
-          {counts && <Row icon="pulse" label="Écoutes enregistrées" value={String(counts.listens)} />}
-          {counts && <Row icon="phone-portrait" label="Titres sur le téléphone" value={String(counts.library)} />}
+          <Row icon="calendar" label={tr('Sélection', 'Picks')} value={tr(`${WEEKLY_COUNT} titres, lundi 8 h`, `${WEEKLY_COUNT} tracks, Monday 8 am`)} first />
+          <Row icon="radio" label={tr('Lecteur suivi', 'Tracked player')} value="Samsung Music" />
+          <Row icon="git-branch" label={tr('Mélange', 'Mix')} value={tr('70 % de nouveaux', '70% new')} />
+          <Row icon="musical-note" label="Format" value={tr('mp3 320 kbit/s', 'mp3 320 kbps')} />
+          <Row icon="wifi" label={tr('Téléchargement', 'Downloads')} value={tr('Wi-Fi seulement', 'Wi-Fi only')} />
+          {/* Vrai nom du dossier sur le téléphone : il ne se traduit pas. */}
+          <Row icon="folder" label={tr('Dossier', 'Folder')} value="Music/JukeBox/Découvertes" />
+          {counts && <Row icon="pulse" label={tr('Écoutes enregistrées', 'Listens recorded')} value={String(counts.listens)} />}
+          {counts && <Row icon="phone-portrait" label={tr('Titres sur le téléphone', 'Tracks on the phone')} value={String(counts.library)} />}
         </View>
         <Text style={styles.foot}>
-          Le lundi suivant, un titre écouté en entier deux fois est rangé dans Music/JukeBox. Écouté une fois, il reste une
-          semaine de plus. Jamais écouté en entier, il est supprimé.
+          {tr(
+            'Le lundi suivant, un titre écouté en entier deux fois est rangé dans Music/JukeBox. Écouté une fois, il reste une semaine de plus. Jamais écouté en entier, il est supprimé.',
+            'The following Monday, a track played all the way through twice moves to Music/JukeBox. Played once, it stays one more week. Never played all the way through, it gets deleted.',
+          )}
         </Text>
 
         <ListenBrainz />
 
-        <SectionHeader title="Téléchargement" />
+        <SectionHeader title={tr('Téléchargement', 'Downloads')} />
         <View style={styles.group}>
           <Row icon="logo-youtube" label="yt-dlp" value={engine ?? '–'} first />
         </View>
-        <Text style={styles.foot}>Si les téléchargements échouent, YouTube a sûrement changé quelque chose : mets à jour yt-dlp.</Text>
+        <Text style={styles.foot}>{tr('Si les téléchargements échouent, YouTube a sûrement changé quelque chose : mets à jour yt-dlp.', 'If downloads fail, YouTube has probably changed something: update yt-dlp.')}</Text>
         <View style={styles.actions}>
-          <Button label={updating ? 'Mise à jour…' : 'Mettre à jour'} icon="refresh" compact onPress={update} disabled={updating || !Telechargeur} />
-          <Button label="Faire le ménage" icon="trash-outline" compact onPress={tidy} disabled={!Telechargeur} />
+          <Button label={updating ? tr('Mise à jour…', 'Updating…') : tr('Mettre à jour', 'Update')} icon="refresh" compact onPress={update} disabled={updating || !Telechargeur} />
+          <Button label={tr('Faire le ménage', 'Clean up')} icon="trash-outline" compact onPress={tidy} disabled={!Telechargeur} />
         </View>
       </ScrollView>
     </View>
@@ -105,7 +115,7 @@ function ListenBrainz() {
     setBusy(true);
     try {
       const name = await validateToken(t);
-      if (!name) return Alert.alert('ListenBrainz', 'Ce jeton n’est pas reconnu. Copie-le depuis ta page de réglages ListenBrainz.');
+      if (!name) return Alert.alert('ListenBrainz', tr('Ce jeton n’est pas reconnu. Copie-le depuis ta page de réglages ListenBrainz.', 'This token isn’t valid. Copy it from your ListenBrainz settings page.'));
       await setMeta('lb_token', t);
       await setMeta('lb_user', name);
       await setMeta('lb_sent_id', '0');
@@ -113,7 +123,7 @@ function ListenBrainz() {
       setToken('');
       refresh().catch(() => undefined);
     } catch (e) {
-      Alert.alert('ListenBrainz', `Impossible de vérifier le jeton : ${(e as Error).message}`);
+      Alert.alert('ListenBrainz', tr(`Impossible de vérifier le jeton : ${(e as Error).message}`, `Couldn’t check the token: ${(e as Error).message}`));
     } finally {
       setBusy(false);
     }
@@ -129,14 +139,14 @@ function ListenBrainz() {
     <>
       <SectionHeader title="ListenBrainz" />
       <View style={styles.group}>
-        {user ? <Row icon="person-circle" label="Compte relié" value={user} first /> : null}
+        {user ? <Row icon="person-circle" label={tr('Compte relié', 'Linked account')} value={user} first /> : null}
         {!user ? (
           <View style={[styles.row, { paddingVertical: 8 }]}>
             <Ionicons name="key" size={18} color={colors.muted} />
             <TextInput
               value={token}
               onChangeText={setToken}
-              placeholder="Jeton utilisateur"
+              placeholder={tr('Jeton utilisateur', 'User token')}
               placeholderTextColor={colors.dim}
               autoCapitalize="none"
               autoCorrect={false}
@@ -147,17 +157,18 @@ function ListenBrainz() {
         ) : null}
       </View>
       <Text style={styles.foot}>
-        Facultatif. Avec ton compte, JukeBox envoie tes écoutes complètes à ListenBrainz, qui calcule chaque semaine une « Weekly
-        Exploration » faite pour toi : elle entre dans ta sélection du lundi. Ton historique d'écoute devient public sur ton profil
-        ListenBrainz. Sans compte, les titres similaires viennent quand même de ListenBrainz, de façon anonyme.
+        {tr(
+          "Facultatif. Avec ton compte, JukeBox envoie tes écoutes complètes à ListenBrainz, qui calcule chaque semaine une « Weekly Exploration » faite pour toi : elle entre dans ta sélection du lundi. Ton historique d'écoute devient public sur ton profil ListenBrainz. Sans compte, les titres similaires viennent quand même de ListenBrainz, de façon anonyme.",
+          'Optional. With your account, JukeBox sends your full listens to ListenBrainz, which builds a “Weekly Exploration” for you every week: it goes into your Monday picks. Your listening history becomes public on your ListenBrainz profile. Without an account, similar tracks still come from ListenBrainz, anonymously.',
+        )}
       </Text>
       <View style={styles.actions}>
         {user ? (
-          <Button label="Délier" icon="unlink" compact onPress={unlink} />
+          <Button label={tr('Délier', 'Unlink')} icon="unlink" compact onPress={unlink} />
         ) : (
           <>
-            <Button label={busy ? 'Vérification…' : 'Relier'} icon="link" compact onPress={link} disabled={busy || !token.trim() || demoMode} />
-            <Button label="Mon jeton" icon="open-outline" compact onPress={() => Linking.openURL('https://listenbrainz.org/settings/')} />
+            <Button label={busy ? tr('Vérification…', 'Checking…') : tr('Relier', 'Link')} icon="link" compact onPress={link} disabled={busy || !token.trim() || demoMode} />
+            <Button label={tr('Mon jeton', 'My token')} icon="open-outline" compact onPress={() => Linking.openURL('https://listenbrainz.org/settings/')} />
           </>
         )}
       </View>

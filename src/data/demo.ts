@@ -1,4 +1,5 @@
 // Propositions de démonstration (aperçu web, sans module natif). Vraies données Deezer.
+import { tr } from '../lib/i18n';
 import type { Proposal } from '../lib/reco';
 
 export const DEMO: Proposal[] = [
@@ -14,7 +15,7 @@ export const DEMO: Proposal[] = [
     "coverMedium": "https://cdn-images.dzcdn.net/images/cover/cc09c2457ce3e1adc3a7a23f93440e59/250x250-000000-80-0-0.jpg",
     "preview": "https://cdnt-preview.dzcdn.net/api/1/1/1/a/6/0/1a64836be22e29ed21108527f7d0178b.mp3?hdnea=exp=1795784621~acl=/api/1/1/1/a/6/0/1a64836be22e29ed21108527f7d0178b.mp3*~data=user_id=0,application_id=42~hmac=36e0a292800573c2f47a88fa2fcf174b34b2cfc9a04842431b24c41cb5ef32f4",
     "genre": "Pop",
-    "reason": "Proche de Stromae",
+    "reason": tr("Proche de Stromae", "Similar to Stromae"),
     "kind": "new",
     "deezerArtistId": 5951582
   },
@@ -30,7 +31,7 @@ export const DEMO: Proposal[] = [
     "coverMedium": "https://cdn-images.dzcdn.net/images/cover/bac0ea75cfad929e85de82ee823cd638/250x250-000000-80-0-0.jpg",
     "preview": "https://cdnt-preview.dzcdn.net/api/1/1/2/a/0/0/2a0822f4cd96e3189c1750490b51969d.mp3?hdnea=exp=1794987625~acl=/api/1/1/2/a/0/0/2a0822f4cd96e3189c1750490b51969d.mp3*~data=user_id=0,application_id=42~hmac=b413d5296eec6fa3e15e20b283a4a45f67480324029ca8083b04917e9b623d26",
     "genre": "Rap/Hip Hop",
-    "reason": "Proche de Orelsan",
+    "reason": tr("Proche de Orelsan", "Similar to Orelsan"),
     "kind": "new",
     "deezerArtistId": 1412564
   },
@@ -46,7 +47,7 @@ export const DEMO: Proposal[] = [
     "coverMedium": "https://cdn-images.dzcdn.net/images/cover/d55e7973f2995db741326567b29de330/250x250-000000-80-0-0.jpg",
     "preview": "https://cdnt-preview.dzcdn.net/api/1/1/2/3/9/0/239a7f0c38223033b4773b0a632683f3.mp3?hdnea=exp=1794987626~acl=/api/1/1/2/3/9/0/239a7f0c38223033b4773b0a632683f3.mp3*~data=user_id=0,application_id=42~hmac=ffe8f916a84462b8d7300d058f2d8d343b6a88ec0955ce165d962fdfebdb6fd7",
     "genre": "Pop",
-    "reason": "Tu écoutes Stromae",
+    "reason": tr("Tu écoutes Stromae", "You listen to Stromae"),
     "kind": "known",
     "deezerArtistId": 4103977
   },
@@ -62,7 +63,7 @@ export const DEMO: Proposal[] = [
     "coverMedium": "https://cdn-images.dzcdn.net/images/cover/8a5e52d2583e2a2c5c7d3d23d13f68d5/250x250-000000-80-0-0.jpg",
     "preview": "https://cdnt-preview.dzcdn.net/api/1/1/e/f/a/0/efa870f57afdc1d5fe8c4165ad2aba39.mp3?hdnea=exp=1795784621~acl=/api/1/1/e/f/a/0/efa870f57afdc1d5fe8c4165ad2aba39.mp3*~data=user_id=0,application_id=42~hmac=5acd485f97551e680da74a51aa1fd34ef72c79de33050480967a6916756e6e8d",
     "genre": "Pop",
-    "reason": "Proche de Clara Luciani",
+    "reason": tr("Proche de Clara Luciani", "Similar to Clara Luciani"),
     "kind": "new",
     "deezerArtistId": 5848618
   },
@@ -78,7 +79,7 @@ export const DEMO: Proposal[] = [
     "coverMedium": "https://cdn-images.dzcdn.net/images/cover/8772a255e44ebb7acdb7d6ca5030ed5f/250x250-000000-80-0-0.jpg",
     "preview": "https://cdnt-preview.dzcdn.net/api/1/1/a/a/c/0/aac18ef4d50f28f5e385747eaac79bf2.mp3?hdnea=exp=1794987629~acl=/api/1/1/a/a/c/0/aac18ef4d50f28f5e385747eaac79bf2.mp3*~data=user_id=0,application_id=42~hmac=aaa0b40ae4e25b36cb881ad0ac7d1667ddd829c00319c56bf7c8ff7001d37d7d",
     "genre": "Dance",
-    "reason": "Proche de Daft Punk",
+    "reason": tr("Proche de Daft Punk", "Similar to Daft Punk"),
     "kind": "new",
     "deezerArtistId": 6404
   },
@@ -94,7 +95,7 @@ export const DEMO: Proposal[] = [
     "coverMedium": "https://cdn-images.dzcdn.net/images/cover/367a164219326b9300772d0c0077934f/250x250-000000-80-0-0.jpg",
     "preview": "https://cdnt-preview.dzcdn.net/api/1/1/a/a/4/0/aa4376b15a7bf04e3a887fa81379b229.mp3?hdnea=exp=1794987630~acl=/api/1/1/a/a/4/0/aa4376b15a7bf04e3a887fa81379b229.mp3*~data=user_id=0,application_id=42~hmac=c97d5dbbb135521d469c6a4bca751109152b7bd1a06715d559583f7ae6f33e00",
     "genre": "Pop",
-    "reason": "Proche de Stromae",
+    "reason": tr("Proche de Stromae", "Similar to Stromae"),
     "kind": "new",
     "deezerArtistId": 1679838
   }

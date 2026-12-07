@@ -4,6 +4,7 @@ import * as Notifications from 'expo-notifications';
 import { useCallback, useEffect, useState } from 'react';
 import { AppState, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ecoute from '../../modules/ecoute';
+import { tr } from '../lib/i18n';
 import { scheduleMonday } from '../lib/semaine';
 import { colors, fonts, radius } from '../theme';
 import type { IconName } from './ui';
@@ -38,29 +39,29 @@ const ITEMS: Item[] = [
   {
     key: 'music',
     icon: 'musical-notes',
-    title: 'Musique et audio',
-    why: 'Pour ne pas te proposer ce que tu as déjà.',
+    title: tr('Musique et audio', 'Music and audio'),
+    why: tr('Pour ne pas te proposer ce que tu as déjà.', 'So you’re not offered what you already have.'),
     action: () => PermissionsAndroid.request(AUDIO),
   },
   {
     key: 'listening',
     icon: 'pulse',
-    title: 'Accès aux notifications',
-    why: 'Pour voir ce que joue Samsung Music : titre, artiste, temps d’écoute.',
+    title: tr('Accès aux notifications', 'Notification access'),
+    why: tr('Pour voir ce que joue Samsung Music : titre, artiste, temps d’écoute.', 'To see what Samsung Music is playing: track, artist, listening time.'),
     action: () => Ecoute?.openAccessSettings(),
   },
   {
     key: 'battery',
     icon: 'battery-charging',
-    title: 'Batterie sans restriction',
-    why: 'Sinon le suivi des écoutes s’arrête au bout de quelques jours.',
+    title: tr('Batterie sans restriction', 'Unrestricted battery'),
+    why: tr('Sinon le suivi des écoutes s’arrête au bout de quelques jours.', 'Otherwise listen tracking stops after a few days.'),
     action: () => Ecoute?.openBatterySettings(),
   },
   {
     key: 'notifications',
     icon: 'notifications',
-    title: 'Rappel du lundi',
-    why: 'Une notification à 8 h quand la sélection est prête.',
+    title: tr('Rappel du lundi', 'Monday reminder'),
+    why: tr('Une notification à 8 h quand la sélection est prête.', 'A notification at 8 am when your picks are ready.'),
     action: () => scheduleMonday(),
   },
 ];
