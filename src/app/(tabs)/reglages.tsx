@@ -5,11 +5,11 @@ import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'r
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Telechargeur from '../../../modules/telechargeur';
 import Acces, { useAccess } from '../../components/Acces';
-import { Button, PageTitle, SectionHeader, type IconName } from '../../components/ui';
+import { Button, Chip, PageTitle, SectionHeader, type IconName } from '../../components/ui';
 import { db, getMeta, setMeta } from '../../lib/db';
 import { pl, tr } from '../../lib/i18n';
 import { validateToken } from '../../lib/listenbrainz';
-import { cleanup, demoMode, refresh, WEEKLY_COUNT } from '../../lib/semaine';
+import { cleanup, COUNT_CHOICES, demoMode, refresh, setWeeklyCount, weeklyCount } from '../../lib/semaine';
 import { colors, fonts, radius, space, TAB_BAR_SPACE } from '../../theme';
 
 export default function Reglages() {
@@ -18,6 +18,15 @@ export default function Reglages() {
   const [engine, setEngine] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
   const [counts, setCounts] = useState<{ listens: number; library: number } | null>(null);
+  // Nombre de titres de la sélection : pris en compte à la prochaine sélection.
+  const [count, setCount] = useState(20);
+  useEffect(() => {
+    weeklyCount().then(setCount).catch(() => undefined);
+  }, []);
+  const pickCount = (n: number) => {
+    setCount(n);
+    setWeeklyCount(n).catch(() => undefined);
+  };
 
   useEffect(() => {
     Telechargeur?.engineVersion().then(setEngine).catch(() => setEngine(null));
@@ -63,7 +72,16 @@ export default function Reglages() {
 
         <SectionHeader title={tr('Fonctionnement', 'How it works')} />
         <View style={styles.group}>
-          <Row icon="calendar" label={tr('Sélection', 'Picks')} value={tr(`${WEEKLY_COUNT} titres, lundi 8 h`, `${WEEKLY_COUNT} tracks, Monday 8 am`)} first />
+          <Row icon="calendar" label={tr('Sélection', 'Picks')} value={tr('Lundi 8 h', 'Monday 8 am')} first />
+          <View style={[styles.row, styles.sep]}>
+            <Ionicons name="albums" size={18} color={colors.muted} />
+            <Text style={styles.label}>{tr('Titres par sélection', 'Tracks per selection')}</Text>
+            <View style={styles.chips}>
+              {COUNT_CHOICES.map((n) => (
+                <Chip key={n} label={String(n)} active={count === n} onPress={() => pickCount(n)} />
+              ))}
+            </View>
+          </View>
           <Row icon="radio" label={tr('Lecteur suivi', 'Tracked player')} value="Samsung Music" />
           <Row icon="git-branch" label={tr('Mélange', 'Mix')} value={tr('70 % de nouveaux', '70% new')} />
           <Row icon="musical-note" label="Format" value={tr('mp3 320 kbit/s', 'mp3 320 kbps')} />
@@ -195,5 +213,6 @@ const styles = StyleSheet.create({
   value: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted, maxWidth: '55%', textAlign: 'right' },
   foot: { fontFamily: fonts.regular, fontSize: 13, color: colors.dim, lineHeight: 19, marginTop: 10 },
   actions: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  chips: { flexDirection: 'row', gap: 6 },
   input: { flex: 1, fontFamily: fonts.regular, fontSize: 14, color: colors.text, paddingVertical: 8 },
 });

@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/icon.png" width="140" height="140" alt="JukeBox icon">
   <h1>JukeBox for Android</h1>
-  <p>Fifteen new songs every Monday, picked from what you actually play in Samsung Music.</p>
+  <p>Twenty new songs every Monday, picked from what you actually play in Samsung Music.</p>
   <p>Swipe through 30 second previews, keep what you like, and the songs land in your phone's music, tagged and ready to play offline.</p>
 
   <img alt="License" src="https://img.shields.io/github/license/matteogalfre/JukeBox?color=3fd6b4&style=flat-square">
@@ -30,8 +30,10 @@ The app is in English and French and follows your phone's language.
 ## Features
 
 - [x] Follows what Samsung Music plays (title, artist, how long you really listened), nothing else
-- [x] Every Monday at 8 am, 15 songs: about 70 % from artists you don't have yet, 30 % songs you're missing from artists you already like
-- [x] Split by your style playlists (Rap FR, Chill...) and by what you're listening to right now
+- [x] Every Monday at 8 am, 20 songs (or 15, or 25, your call): about 70 % from artists you don't have yet, 30 % songs you're missing from artists you already like
+- [x] Five ways to find them: close artists, songs people play after yours, new releases from your artists, a step further out, and your ListenBrainz Weekly Exploration
+- [x] Learns which of these work for you and gives them more room
+- [x] A new selection takes seconds, not a minute
 - [x] Sort with a swipe: right to keep, left to pass, or tap "I already have it". The preview starts by itself
 - [x] Kept songs download over Wi-Fi only, as 320 kbps mp3 with title, artist, album, year and cover, into `Music/JukeBox/Découvertes`
 - [x] The following Monday, a song you played in full twice moves to `Music/JukeBox`. Never played in full, it's deleted
@@ -48,7 +50,10 @@ The app is in English and French and follows your phone's language.
 2. **Close artists.** ListenBrainz similar artists (computed from what all its users listen to) and Deezer related artists. Artists named by both, or by several of your seeds, come first.
 3. **Close songs.** For your favourite songs of the moment, the songs ListenBrainz users play right after them. Huge hits that follow everything get pushed down, and songs outside your styles are left out.
 4. **Your sorting.** Every song you sorted gets a score: kept, passed after 3 seconds or after the whole preview, opened on YouTube, played in full later, kept or deleted on Monday. Genres and artists you pass go down, the ones you keep go up, and an artist you clearly don't like stops coming back.
-5. **Variety.** Your strongest seeds are always used, the others rotate from week to week, and an artist suggested recently without being kept makes room for others.
+5. **New releases.** What your artists put out in the last six weeks: an album, an EP or a single.
+6. **A step further.** Artists close to your close artists, to get out of the usual circles now and then.
+7. **Room for what works.** Every song remembers where it came from. Sources whose songs you keep get more room the next week, the others less (from half to double their usual share), and each one keeps at least one spot so it can prove itself again.
+8. **Variety.** Your strongest seeds are always used, the others rotate from week to week, and an artist suggested recently without being kept makes room for others.
 
 ## Privacy
 

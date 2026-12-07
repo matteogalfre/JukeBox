@@ -1,13 +1,13 @@
 // La sélection de la semaine.
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Acces, { useAccess } from '../../components/Acces';
 import BatchView from '../../components/BatchView';
 import { Empty, PrimaryButton, Wordmark } from '../../components/ui';
 import { locale, tr } from '../../lib/i18n';
-import { demoMode, ensureWeek, refresh, regenerate, WEEKLY_COUNT } from '../../lib/semaine';
+import { demoMode, ensureWeek, refresh, regenerate, weeklyCount } from '../../lib/semaine';
 import { colors, fonts, space, TAB_BAR_SPACE } from '../../theme';
 
 function weekLabel(batch: string) {
@@ -21,6 +21,10 @@ export default function Semaine() {
   const [week, setWeek] = useState<string | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [count, setCount] = useState(20);
+  useEffect(() => {
+    weeklyCount().then(setCount).catch(() => undefined);
+  }, []);
   const ready = !!access && access.music;
 
   const prepare = useCallback(async () => {
@@ -68,8 +72,8 @@ export default function Semaine() {
             <Text style={styles.h1}>{tr('Ta sélection du lundi', 'Your Monday picks')}</Text>
             <Text style={styles.lead}>
               {tr(
-                `Chaque lundi, ${WEEKLY_COUNT} titres choisis d'après ce que tu écoutes dans Samsung Music. Tu écoutes les extraits, tu gardes ce qui te plaît, et les titres arrivent dans ta musique.`,
-                `Every Monday, ${WEEKLY_COUNT} tracks picked from what you play in Samsung Music. Listen to the previews, keep what you like, and the tracks land in your music.`,
+                `Chaque lundi, ${count} titres choisis d'après ce que tu écoutes dans Samsung Music. Tu écoutes les extraits, tu gardes ce qui te plaît, et les titres arrivent dans ta musique.`,
+                `Every Monday, ${count} tracks picked from what you play in Samsung Music. Listen to the previews, keep what you like, and the tracks land in your music.`,
               )}
             </Text>
             <Acces state={access} onChange={check} />

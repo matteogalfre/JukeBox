@@ -2,11 +2,12 @@
 // - ce que les gens écoutent juste après tes titres préférés (ListenBrainz, sans compte) ;
 // - ta « Weekly Exploration » si tu as relié ton compte ListenBrainz.
 import * as dz from './deezer';
-import { DAY } from './gout';
+import { DAY, type Source } from './gout';
 import { tr } from './i18n';
 import * as lb from './listenbrainz';
 import { artistKey, trackKey } from './norm';
 import { allowed, cached, resolve, toProposal, type Proposal, type RecoInput } from './reco';
+import { inWaves } from './vagues';
 
 export type TrackRef = { artist: string; title: string; weight: number };
 
@@ -26,36 +27,47 @@ export function popularityPenalty(rank: number | undefined): number {
  * Va chercher sur Deezer les meilleurs candidats (trois fois plus que demandé), les reclasse en
  * pénalisant les tubes, puis garde un titre par artiste et au plus `perReason` par titre de départ.
  */
-async function realize(ctx: Ctx, cands: Cand[], count: number, genres: Set<string> | null, perReason = count): Promise<Proposal[]> {
+async function realize(
+  ctx: Ctx,
+  cands: Cand[],
+  count: number,
+  genres: Set<string> | null,
+  source: Source,
+  perReason = count,
+): Promise<Proposal[]> {
   const found: { p: Proposal; score: number; reason: string }[] = [];
   const taken = new Set<string>();
   const artists = new Set<string>();
   const blocked = ctx.blockedArtists ?? new Set<string>();
-  let looked = 0;
-  for (const c of cands) {
-    if (found.length >= count * 3 || looked >= count * 6 + 6) break;
-    const aKey = artistKey(c.artist);
-    if (!aKey || artists.has(aKey) || blocked.has(aKey)) continue;
-    const key = trackKey(c.artist, c.title);
-    if (ctx.excludedTracks.has(key) || ctx.ownedTracks.has(key)) continue;
-    looked += 1;
-    let t: dz.DzTrack | null = null;
-    try {
-      t = await cached(ctx, `dzt:${key}`, 30 * DAY, () => dz.searchTrack(c.artist, c.title));
-    } catch {
-      continue;
-    }
-    if (!t) continue;
-    const ok = allowed(ctx, t, taken);
-    if (!ok) continue;
-    const info = await resolve(ctx, t.artist.name, { deezerId: t.artist.id });
-    // Hors de tes styles (ListenBrainz mélange parfois tout) : on passe.
-    if (genres && info.genre && !genres.has(info.genre)) continue;
-    const kind = ctx.ownedArtists.has(artistKey(t.artist.name)) ? 'known' : 'new';
-    found.push({ p: toProposal(t, ok.id, ok.key, info.genre, c.reason, kind), score: c.score * popularityPenalty(t.rank), reason: c.reason });
-    taken.add(ok.key);
-    artists.add(aKey);
-  }
+  // Le titre sur Deezer et son artiste (avec son genre), cherchés par vagues en parallèle.
+  await inWaves(cands, {
+    limit: count * 5 + 6,
+    keep: (c) => {
+      if (found.length >= count * 3) return false;
+      const aKey = artistKey(c.artist);
+      if (!aKey || artists.has(aKey) || blocked.has(aKey)) return false;
+      const key = trackKey(c.artist, c.title);
+      return !ctx.excludedTracks.has(key) && !ctx.ownedTracks.has(key);
+    },
+    prep: async (c) => {
+      const t = await cached(ctx, `dzt:${trackKey(c.artist, c.title)}`, 30 * DAY, () => dz.searchTrack(c.artist, c.title));
+      if (!t) return null;
+      const info = await resolve(ctx, t.artist.name, { deezerId: t.artist.id, albumId: t.album?.id });
+      return { t, info };
+    },
+    use: (c, { t, info }) => {
+      const ok = allowed(ctx, t, taken);
+      if (!ok) return;
+      // Hors de tes styles (ListenBrainz mélange parfois tout) : on passe.
+      if (genres && info.genre && !genres.has(info.genre)) return;
+      const aKey = artistKey(c.artist);
+      const kind = ctx.ownedArtists.has(artistKey(t.artist.name)) ? 'known' : 'new';
+      found.push({ p: toProposal(t, ok.id, ok.key, info.genre, c.reason, kind, source), score: c.score * popularityPenalty(t.rank), reason: c.reason });
+      taken.add(ok.key);
+      artists.add(aKey);
+      return found.length >= count * 3;
+    },
+  });
   const out: Proposal[] = [];
   const perRef = new Map<string, number>();
   for (const f of found.sort((a, b) => b.score - a.score)) {
@@ -74,23 +86,24 @@ async function realize(ctx: Ctx, cands: Cand[], count: number, genres: Set<strin
 export async function similarTracks(ctx: Ctx, refs: TrackRef[], count: number, genres: Set<string> | null): Promise<Proposal[]> {
   if (count <= 0 || !refs.length) return [];
   const pool = new Map<string, Cand & { best: number }>();
-  for (const ref of refs) {
-    let ids: string[] = [];
-    try {
-      ids = await cached(ctx, `rec:${trackKey(ref.artist, ref.title)}`, 90 * DAY, () => lb.findRecordings(ref.artist, ref.title));
-    } catch {
-      continue; // MusicBrainz saturé : on fera sans ce titre-là
-    }
-    // Une chanson a plusieurs enregistrements ; on prend le premier que ListenBrainz connaît.
-    let sims: lb.SimilarRecording[] = [];
-    for (const id of ids) {
+  // Tous les titres de départ en même temps ; MusicBrainz reste à une requête par seconde.
+  const found = await Promise.all(
+    refs.map(async (ref) => {
+      let ids: string[] = [];
       try {
-        sims = await cached(ctx, `simrec:${id}`, 14 * DAY, () => lb.similarRecordings(id));
+        ids = await cached(ctx, `rec:${trackKey(ref.artist, ref.title)}`, 90 * DAY, () => lb.findRecordings(ref.artist, ref.title));
       } catch {
-        sims = [];
+        return { ref, sims: [] as lb.SimilarRecording[] }; // MusicBrainz saturé : on fera sans ce titre-là
       }
-      if (sims.length) break;
-    }
+      // Une chanson a plusieurs enregistrements ; on prend le premier que ListenBrainz connaît.
+      for (const id of ids) {
+        const sims = await cached(ctx, `simrec:${id}`, 14 * DAY, () => lb.similarRecordings(id)).catch(() => []);
+        if (sims.length) return { ref, sims };
+      }
+      return { ref, sims: [] as lb.SimilarRecording[] };
+    }),
+  );
+  for (const { ref, sims } of found) {
     const max = sims[0]?.score || 1;
     const refArtist = artistKey(ref.artist);
     for (const s of sims.slice(0, 30)) {
@@ -108,7 +121,7 @@ export async function similarTracks(ctx: Ctx, refs: TrackRef[], count: number, g
   }
   const ranked = [...pool.values()].sort((a, b) => b.score - a.score);
   // Un même titre de départ ne prend pas toute la place.
-  return realize(ctx, ranked, count, genres, Math.max(2, Math.ceil(count / refs.length) + 1));
+  return realize(ctx, ranked, count, genres, 'tracks', Math.max(2, Math.ceil(count / refs.length) + 1));
 }
 
 /** Ta dernière Weekly Exploration ListenBrainz (calculée sur ton historique). */
@@ -117,5 +130,5 @@ export async function exploration(ctx: Ctx, user: string, count: number): Promis
   const pl = await cached(ctx, `lbx:${user}`, DAY / 2, () => lb.weeklyExploration(user));
   if (!pl?.tracks.length) return [];
   const cands = pl.tracks.map((t, i) => ({ artist: t.artist, title: t.title, score: pl.tracks.length - i, reason: 'Weekly Exploration · ListenBrainz' }));
-  return realize(ctx, cands, count, null);
+  return realize(ctx, cands, count, null, 'exploration');
 }

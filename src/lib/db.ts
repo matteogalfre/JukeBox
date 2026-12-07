@@ -74,6 +74,31 @@ async function migrate(d: SQLite.SQLiteDatabase) {
   // 3 secondes n'a pas le poids d'un « non » au bout de 28.
   if (!cols.has('heard_s')) await d.execAsync('ALTER TABLE proposals ADD COLUMN heard_s INTEGER');
   if (!cols.has('youtube')) await d.execAsync('ALTER TABLE proposals ADD COLUMN youtube INTEGER');
+  // D'où vient chaque proposition (artistes proches, titres similaires, nouveautés…) : sert à
+  // donner plus de place aux sources dont tu gardes le plus. Les anciennes propositions sont
+  // classées d'après leur phrase d'explication.
+  if (!cols.has('origin')) {
+    await d.execAsync(`
+      ALTER TABLE proposals ADD COLUMN origin TEXT;
+      UPDATE proposals SET origin = CASE
+        WHEN kind = 'known' AND (reason LIKE 'Tu écoutes %' OR reason LIKE 'You listen to %' OR reason LIKE 'De %' OR reason LIKE 'By %') THEN 'known'
+        WHEN reason LIKE '%Weekly Exploration%' THEN 'exploration'
+        WHEN reason LIKE '%Dans la lignée de%' OR reason LIKE '%In the vein of%' THEN 'tracks'
+        ELSE 'artists' END;
+    `);
+  }
+}
+
+/**
+ * Insère beaucoup de lignes en peu d'appels : 100 lignes par requête au lieu d'une. Chaque
+ * appel traverse le pont entre JavaScript et Android, c'est lui qui coûte.
+ */
+export async function insertMany(d: SQLite.SQLiteDatabase, sql: string, columns: number, rows: SQLite.SQLiteBindValue[][]) {
+  const one = `(${Array(columns).fill('?').join(', ')})`;
+  for (let i = 0; i < rows.length; i += 100) {
+    const chunk = rows.slice(i, i + 100);
+    await d.runAsync(`${sql} VALUES ${chunk.map(() => one).join(', ')}`, chunk.flat());
+  }
 }
 
 // Une seule transaction à la fois. expo-sqlite partage une connexion : si deux transactions
@@ -147,6 +172,7 @@ export type ProposalRow = {
   outcome_at: number | null;
   heard_s: number | null;
   youtube: number | null;
+  origin: string | null;
 };
 
 export const memo: Memo = {

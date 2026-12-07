@@ -57,10 +57,12 @@ export async function track(id: number | string): Promise<DzTrack | null> {
 
 type DzAlbum = { genres?: { data?: { name: string }[] }; release_date?: string };
 
-/** Genre principal d'un artiste, d'après l'album de son titre le plus écouté. */
-export async function artistGenre(artistId: number): Promise<string | null> {
-  const top = await topTracks(artistId, 1);
-  const albumId = top[0]?.album?.id;
+/**
+ * Genre principal d'un artiste, d'après l'album de son titre le plus écouté. Si on a déjà ses
+ * titres phares sous la main, `albumId` évite une requête.
+ */
+export async function artistGenre(artistId: number, albumId?: number): Promise<string | null> {
+  if (!albumId) albumId = (await topTracks(artistId, 1))[0]?.album?.id;
   if (!albumId) return null;
   const album = await get<DzAlbum>(`/album/${albumId}`);
   return album.genres?.data?.[0]?.name ?? null;
@@ -74,4 +76,25 @@ export async function searchTrack(artist: string, title: string): Promise<DzTrac
   const t = titleKey(title);
   const same = (res.data ?? []).filter((x) => artistKey(x.artist?.name) === a && titleKey(x.title) === t);
   return same.find((x) => x.readable !== false && x.preview) ?? null;
+}
+
+export type DzAlbumLite = {
+  id: number;
+  title: string;
+  release_date: string;
+  record_type: string;
+  cover_medium?: string;
+  cover_xl?: string;
+};
+
+/** Derniers albums, EP et singles d'un artiste (les plus récents d'abord). */
+export async function artistAlbums(artistId: number, limit = 8): Promise<DzAlbumLite[]> {
+  const res = await get<List<DzAlbumLite>>(`/artist/${artistId}/albums?limit=${limit}`);
+  return res.data ?? [];
+}
+
+/** Titres d'un album, avec leur popularité (`rank`) et leur extrait. */
+export async function albumTracks(albumId: number): Promise<DzTrack[]> {
+  const res = await get<List<DzTrack>>(`/album/${albumId}/tracks?limit=50`);
+  return res.data ?? [];
 }

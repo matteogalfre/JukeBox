@@ -17,6 +17,7 @@ export const DEMO: Proposal[] = [
     "genre": "Pop",
     "reason": tr("Proche de Stromae", "Similar to Stromae"),
     "kind": "new",
+    "source": "artists",
     "deezerArtistId": 5951582
   },
   {
@@ -33,6 +34,7 @@ export const DEMO: Proposal[] = [
     "genre": "Rap/Hip Hop",
     "reason": tr("Proche de Orelsan", "Similar to Orelsan"),
     "kind": "new",
+    "source": "artists",
     "deezerArtistId": 1412564
   },
   {
@@ -49,6 +51,7 @@ export const DEMO: Proposal[] = [
     "genre": "Pop",
     "reason": tr("Tu écoutes Stromae", "You listen to Stromae"),
     "kind": "known",
+    "source": "known",
     "deezerArtistId": 4103977
   },
   {
@@ -65,6 +68,7 @@ export const DEMO: Proposal[] = [
     "genre": "Pop",
     "reason": tr("Proche de Clara Luciani", "Similar to Clara Luciani"),
     "kind": "new",
+    "source": "artists",
     "deezerArtistId": 5848618
   },
   {
@@ -81,6 +85,7 @@ export const DEMO: Proposal[] = [
     "genre": "Dance",
     "reason": tr("Proche de Daft Punk", "Similar to Daft Punk"),
     "kind": "new",
+    "source": "artists",
     "deezerArtistId": 6404
   },
   {
@@ -97,6 +102,7 @@ export const DEMO: Proposal[] = [
     "genre": "Pop",
     "reason": tr("Proche de Stromae", "Similar to Stromae"),
     "kind": "new",
+    "source": "artists",
     "deezerArtistId": 1679838
   }
 ];

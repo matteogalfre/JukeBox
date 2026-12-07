@@ -72,3 +72,68 @@ export function rotate<T>(sorted: T[], weight: (t: T) => number, keep: number, n
   const tail = weightedSample(sorted.slice(head.length, head.length + pool), weight, n - head.length, rand);
   return [...head, ...tail];
 }
+
+// --- Parts de chaque source, ajustées à ce que tu gardes ---
+
+/** D'où vient une proposition. */
+export type Source = 'known' | 'artists' | 'tracks' | 'exploration' | 'new_releases' | 'adventure';
+
+export type SourceStat = {
+  source: Source;
+  /** Part de départ (n'importe quelle échelle). */
+  base: number;
+  /** Titres de cette source triés ces derniers mois, et parmi eux ceux que tu as aimés. */
+  shown: number;
+  kept: number;
+  /** Faux si la source ne peut rien donner (Weekly Exploration sans compte, par exemple). */
+  available: boolean;
+};
+
+/**
+ * Répartit `total` places entre les sources. Chaque source part de sa part de base ; son taux
+ * de garde la fait monter ou descendre (entre la moitié et le double). Pour ne pas sur-réagir à
+ * trois titres, ce taux part du taux moyen comme s'il y avait déjà 4 titres triés. Chaque source
+ * disponible garde au moins une place quand il y en a assez, pour continuer à la tester.
+ */
+export function allocate(total: number, stats: SourceStat[]): Map<Source, number> {
+  const out = new Map<Source, number>();
+  const avail = stats.filter((s) => s.available && s.base > 0);
+  if (total <= 0 || !avail.length) return out;
+  const shown = avail.reduce((a, s) => a + s.shown, 0);
+  const kept = avail.reduce((a, s) => a + s.kept, 0);
+  const global = (kept + 1) / (shown + 2);
+  const weights = avail.map((s) => {
+    const rate = (s.kept + 4 * global) / (s.shown + 4);
+    return { s: s.source, w: s.base * Math.min(2, Math.max(0.5, rate / global)) };
+  });
+  const floor = total >= avail.length ? 1 : 0;
+  for (const { s } of weights) out.set(s, floor);
+  const left = total - floor * weights.length;
+  const sum = weights.reduce((a, x) => a + x.w, 0);
+  const exact = weights.map((x) => ({ s: x.s, e: (x.w / sum) * left }));
+  let rest = left;
+  for (const x of exact) {
+    const n = Math.floor(x.e);
+    out.set(x.s, (out.get(x.s) ?? 0) + n);
+    rest -= n;
+  }
+  // Plus forts restes, puis plus forts poids en cas d'égalité.
+  exact.sort((a, b) => b.e % 1 - (a.e % 1) || b.e - a.e);
+  for (const x of exact) {
+    if (rest <= 0) break;
+    out.set(x.s, (out.get(x.s) ?? 0) + 1);
+    rest -= 1;
+  }
+  return out;
+}
+
+/** Une proposition triée compte comme « aimée » quand sa note (verdictScore) est positive. */
+export function liked(score: number): boolean {
+  return score > 0;
+}
+
+/** Sortie dans les `days` derniers jours, et pas une date à venir (Deezer annonce des albums futurs). */
+export function isRecent(releaseDate: string, days: number, now = Date.now()): boolean {
+  const t = Date.parse(releaseDate);
+  return Number.isFinite(t) && t <= now && now - t <= days * DAY;
+}

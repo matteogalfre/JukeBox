@@ -8,13 +8,16 @@ import { artistCache, db, getMeta, memo, setMeta, transaction, type Decision, ty
 import * as dz from './deezer';
 import { importListens, syncLibrary, syncPlaylists } from './ecoutes';
 import { tr } from './i18n';
-import { decay, genreFactor, isBlocked, listenValue, rotate, verdictScore } from './gout';
+import { allocate, decay, genreFactor, isBlocked, liked, listenValue, rotate, verdictScore, type Source } from './gout';
 import { submitListens } from './listenbrainz';
 import { artistKey, trackKey, weekKey } from './norm';
-import { quotas, recommend, type Feedback, type Proposal, type Seed } from './reco';
+import { newReleases } from './nouveautes';
+import { recommend, type Feedback, type Proposal, type Seed } from './reco';
 import { exploration, similarTracks, type TrackRef } from './titres';
 
-export const WEEKLY_COUNT = 15;
+/** Titres par sélection, au choix dans les réglages. */
+export const COUNT_CHOICES = [15, 20, 25] as const;
+const DEFAULT_COUNT = 20;
 export const SEARCH_COUNT = 10;
 export const KNOWN_SHARE = 0.3;
 export const WIFI_ONLY = true;
@@ -25,20 +28,44 @@ const DAY = 24 * 3600 * 1000;
 /** Pas de module natif (web, Expo Go) : propositions de démonstration, rien n'est téléchargé. */
 export const demoMode = !Ecoute || Platform.OS === 'web';
 
-type Taste = { artist_key: string; artist: string; genre: string | null; title: string; track_key: string; score: number; decided_at: number };
+/** Nombre de titres de la sélection du lundi (réglable : 15, 20 ou 25). */
+export async function weeklyCount(): Promise<number> {
+  const n = Number(await getMeta('weekly_count'));
+  return (COUNT_CHOICES as readonly number[]).includes(n) ? n : DEFAULT_COUNT;
+}
+
+export async function setWeeklyCount(n: number) {
+  await setMeta('weekly_count', String(n));
+}
+
+type Taste = {
+  artist_key: string; artist: string; genre: string | null; title: string; track_key: string;
+  score: number; decided_at: number; origin: Source;
+};
+
+// Les notes de tri servent quatre fois pendant une préparation : on les garde quelques secondes.
+let tastesCache: { at: number; value: Promise<Taste[]> } | null = null;
 
 /**
  * Tes titres triés, chacun avec sa note (voir gout.ts) : garder, passer vite ou lentement,
  * YouTube, écoutes complètes ensuite, rangé ou supprimé le lundi. Les vieux tris comptent moins
  * (moitié au bout de 45 jours).
  */
-export async function tastes(): Promise<Taste[]> {
+export function tastes(): Promise<Taste[]> {
+  if (tastesCache && Date.now() - tastesCache.at < 30_000) return tastesCache.value;
+  const value = readTastes();
+  tastesCache = { at: Date.now(), value };
+  value.catch(() => (tastesCache = null));
+  return value;
+}
+
+async function readTastes(): Promise<Taste[]> {
   const d = await db();
   const rows = await d.getAllAsync<{
     artist_key: string; artist: string; genre: string | null; title: string; track_key: string; decision: string;
-    decided_at: number; heard_s: number | null; youtube: number | null; outcome: string | null; full: number;
+    decided_at: number; heard_s: number | null; youtube: number | null; outcome: string | null; full: number; origin: string | null;
   }>(
-    `SELECT p.artist_key, p.artist, p.genre, p.title, p.track_key, p.decision, p.decided_at, p.heard_s, p.youtube, p.outcome,
+    `SELECT p.artist_key, p.artist, p.genre, p.title, p.track_key, p.decision, p.decided_at, p.heard_s, p.youtube, p.outcome, p.origin,
             (SELECT COUNT(*) FROM listens l WHERE l.track_key = p.track_key AND l.kind = 'listen' AND l.started_at >= p.decided_at) AS full
        FROM proposals p
       WHERE p.decision IS NOT NULL AND p.decided_at >= ? AND p.artist_key != ''`,
@@ -51,6 +78,7 @@ export async function tastes(): Promise<Taste[]> {
     title: r.title,
     track_key: r.track_key,
     decided_at: r.decided_at,
+    origin: (r.origin ?? 'artists') as Source,
     score:
       verdictScore({ decision: r.decision, heardS: r.heard_s, youtube: !!r.youtube, outcome: r.outcome, fullListens: r.full }) *
       decay(r.decided_at, 45),
@@ -138,84 +166,6 @@ export async function seeds(): Promise<{ seeds: Seed[]; listenShare: number }> {
 const IGNORED_PLAYLIST = /^(auto\b|snaptube)/i;
 const FAVORITES = /favori|favourite|favorite/i;
 
-export type StyleGroup = { name: string; share: number; size: number; seeds: Seed[] };
-
-/**
- * Tes playlists de style (Rap FR, Chill…) : chacune reçoit une part de la sélection selon sa
- * taille et ce que tu en écoutes, et ses artistes servent de point de départ. Les points de
- * départ tournent d'une semaine à l'autre (les plus forts sortent plus souvent).
- */
-export async function styleGroups(): Promise<StyleGroup[]> {
-  const d = await db();
-  const rows = await d.getAllAsync<{ playlist: string; artist_key: string; artist: string; track_key: string }>(
-    "SELECT playlist, artist_key, artist, track_key FROM playlist_tracks WHERE artist_key != ''",
-  );
-  const { artists: listened, tracks } = await listenScores(120, 28);
-  const taste = await tastes();
-  const likedArtist = new Map<string, { name: string; score: number }>();
-  for (const t of taste) {
-    if (t.score <= 0) continue;
-    const e = likedArtist.get(t.artist_key) ?? { name: t.artist, score: 0 };
-    e.score += t.score;
-    likedArtist.set(t.artist_key, e);
-  }
-  const byList = new Map<string, typeof rows>();
-  for (const r of rows) {
-    if (IGNORED_PLAYLIST.test(r.playlist) || FAVORITES.test(r.playlist)) continue;
-    byList.set(r.playlist, [...(byList.get(r.playlist) ?? []), r]);
-  }
-  const groups: StyleGroup[] = [];
-  for (const [name, list] of byList) {
-    if (list.length < 5) continue;
-    const artists = new Map<string, Seed>();
-    let played = 0;
-    for (const r of list) {
-      played += tracks.get(r.track_key)?.score ?? 0;
-      const s = artists.get(r.artist_key) ?? { key: r.artist_key, name: r.artist, weight: 0 };
-      s.weight += 1;
-      artists.set(r.artist_key, s);
-    }
-    for (const s of artists.values()) {
-      s.weight += 2 * Math.max(0, listened.get(s.key)?.score ?? 0);
-      s.weight += 2 * (likedArtist.get(s.key)?.score ?? 0);
-    }
-    const sorted = [...artists.values()].sort((a, b) => b.weight - a.weight);
-    const seeds = rotate(sorted, (s) => s.weight, 2, 4, 10);
-    // Racine de la taille : une grosse playlist pèse plus qu'une petite, sans tout écraser.
-    groups.push({ name, size: list.length, share: Math.sqrt(list.length) * (1 + played / 10), seeds });
-  }
-
-  // « Tes écoutes » : les artistes que tu écoutes en ce moment (30 jours). Plus tu écoutes,
-  // plus ce groupe prend de place : jusqu'à la moitié des nouveautés vers 50 écoutes complètes.
-  const { artists: recent } = await listenScores(30, 14);
-  const fullListens = [...recent.values()].reduce((a, r) => a + r.n, 0);
-  const top = [...recent.entries()]
-    .filter(([, r]) => r.score > 0)
-    .sort((a, b) => b[1].score - a[1].score)
-    .map(([key, r]) => ({ key, name: r.name, weight: r.score }));
-  if (top.length >= 2 && fullListens >= 5) {
-    const others = groups.reduce((a, g) => a + g.share, 0) || 1;
-    const part = Math.min(0.5, fullListens / 100);
-    groups.push({
-      name: tr('Tes écoutes', 'Your listening'),
-      size: fullListens,
-      share: (others * part) / (1 - part),
-      seeds: rotate(top, (s) => s.weight, 3, 6, 10),
-    });
-  }
-
-  // « Tes coups de cœur » : les découvertes que tu as gardées, réécoutées ou rangées.
-  const liked = [...likedArtist.entries()]
-    .sort((a, b) => b[1].score - a[1].score)
-    .map(([key, e]) => ({ key, name: e.name, weight: e.score }));
-  if (liked.length >= 2) {
-    const others = groups.reduce((a, g) => a + g.share, 0) || 1;
-    const part = Math.min(0.3, liked.length / 30);
-    groups.push({ name: tr('Tes coups de cœur', 'Your favourites'), size: liked.length, share: (others * part) / (1 - part), seeds: rotate(liked, (s) => s.weight, 2, 5, 12) });
-  }
-  return groups.sort((a, b) => b.share - a.share);
-}
-
 /** Ce que tu as gardé ou passé au tri, par artiste et par genre (notes de gout.ts). */
 export async function feedback(): Promise<Feedback> {
   const fb: Feedback = { artistKeep: new Map(), artistReject: new Map(), genreFactor: new Map() };
@@ -232,6 +182,20 @@ export async function feedback(): Promise<Feedback> {
   }
   for (const [g, c] of genres) fb.genreFactor.set(g, genreFactor(c.keep, c.reject));
   return fb;
+}
+
+/** Par source : titres triés et titres aimés ces 120 derniers jours. */
+async function sourceStats(): Promise<Map<Source, { shown: number; kept: number }>> {
+  const out = new Map<Source, { shown: number; kept: number }>();
+  const since = Date.now() - 120 * DAY;
+  for (const t of await tastes()) {
+    if (t.decided_at < since) continue;
+    const e = out.get(t.origin) ?? { shown: 0, kept: 0 };
+    e.shown += 1;
+    if (liked(t.score)) e.kept += 1;
+    out.set(t.origin, e);
+  }
+  return out;
 }
 
 /** Artistes passés nettement plus souvent que gardés : plus proposés comme nouveaux. */
@@ -275,10 +239,10 @@ async function save(batch: string, source: 'weekly' | 'search', list: Proposal[]
     for (const [i, p] of list.entries()) {
       await d.runAsync(
         `INSERT OR IGNORE INTO proposals (id, batch, source, position, created_at, title, artist, artist_key, track_key,
-           album, duration_s, cover, cover_medium, genre, reason, kind, deezer_artist_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           album, duration_s, cover, cover_medium, genre, reason, kind, deezer_artist_id, origin)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         p.id, batch, source, i, now, p.title, p.artist, p.artistKey, p.trackKey, p.album, p.durationS,
-        p.cover, p.coverMedium, p.genre, p.reason, p.kind, p.deezerArtistId,
+        p.cover, p.coverMedium, p.genre, p.reason, p.kind, p.deezerArtistId, p.source,
       );
     }
   });
@@ -341,72 +305,67 @@ function shuffle<T>(list: T[]): T[] {
   return a;
 }
 
+/** Parts de départ des sources de nouveautés (ajustées ensuite à ce que tu gardes). */
+const SOURCE_BASE: Partial<Record<Source, number>> = { artists: 45, tracks: 25, exploration: 15, new_releases: 10, adventure: 5 };
+
 async function generate(batch: string, onProgress?: (m: string) => void) {
   let list: Proposal[];
   if (demoMode) {
     list = DEMO;
   } else {
-    const { seeds: s } = await seeds();
+    const say = onProgress ?? (() => undefined);
+    say(tr('Lecture de tes écoutes', 'Reading your listens'));
+    const [{ seeds: s }, ex, fb, refs, lbUser, stats, total] = await Promise.all([
+      seeds(), exclusions(), feedback(), favoriteTracks(), getMeta('lb_user'), sourceStats(), weeklyCount(),
+    ]);
     if (!s.length) throw new Error(tr("Aucun artiste trouvé sur le téléphone. Vérifie l'accès à ta musique dans les réglages.", 'No artists found on the phone. Check music access in Settings.'));
-    const ex = await exclusions();
-    const fb = await feedback();
-    const base = { ...ex, feedback: fb, blockedArtists: blocked(fb), cache: artistCache, memo, onProgress };
-    const groups = await styleGroups();
+    const base = { ...ex, feedback: fb, blockedArtists: blocked(fb), cache: artistCache, memo };
+    const quiet = { ...base, onProgress: undefined };
 
-    // 30 % : des titres que tu n'as pas d'artistes que tu as déjà.
-    const known = await recommend({ ...base, seeds: s, count: Math.round(WEEKLY_COUNT * KNOWN_SHARE), knownShare: 1 });
-    exclude(ex, known);
-    const newCount = WEEKLY_COUNT - known.length;
+    // 30 % de titres d'artistes que tu as déjà ; le reste réparti entre les sources de
+    // nouveautés, chacune d'autant plus présente que tu gardes ce qu'elle propose.
+    const knownCount = Math.round(total * KNOWN_SHARE);
+    const available: Partial<Record<Source, boolean>> = { tracks: refs.length >= 3, exploration: !!lbUser };
+    const share = allocate(
+      total - knownCount,
+      (Object.keys(SOURCE_BASE) as Source[]).map((source) => ({
+        source,
+        base: SOURCE_BASE[source] ?? 0,
+        shown: stats.get(source)?.shown ?? 0,
+        kept: stats.get(source)?.kept ?? 0,
+        available: available[source] ?? true,
+      })),
+    );
+    const n = (k: Source) => share.get(k) ?? 0;
 
-    // Titre par titre : ta Weekly Exploration (compte ListenBrainz relié), puis ce qui s'écoute
-    // après tes titres préférés. Jusqu'à 45 % des nouveautés à eux deux.
-    const fresh: Proposal[] = [];
-    const lbUser = await getMeta('lb_user');
-    if (lbUser) {
-      onProgress?.(tr('Ta Weekly Exploration', 'Your Weekly Exploration'));
-      const picks = await exploration({ ...base, onProgress: undefined }, lbUser, Math.round(newCount * 0.25)).catch(() => []);
-      exclude(ex, picks);
-      fresh.push(...picks);
-    }
-    const refs = await favoriteTracks();
-    if (refs.length >= 3) {
-      onProgress?.(tr('Titres dans la lignée des tiens', 'Tracks like your favourites'));
-      const want = Math.round(newCount * 0.45) - fresh.length;
-      const picks = await similarTracks({ ...base, onProgress: undefined }, refs, want, await yourGenres(s)).catch(() => []);
-      exclude(ex, picks);
-      fresh.push(...picks);
-    }
+    // Toutes les sources en même temps : chaque service avance à son rythme (voir http.ts).
+    say(tr('Recherche de titres pour toi', 'Finding tracks for you'));
+    const mainCount = knownCount + n('artists') + n('adventure');
+    const [main, sim, expl, fresh] = await Promise.all([
+      recommend({ ...base, onProgress, seeds: s, count: mainCount, knownShare: knownCount / mainCount, adventure: n('adventure') }).catch(() => [] as Proposal[]),
+      similarTracks(quiet, refs, n('tracks'), await yourGenres(s)).catch(() => [] as Proposal[]),
+      lbUser ? exploration(quiet, lbUser, n('exploration')).catch(() => [] as Proposal[]) : Promise.resolve([] as Proposal[]),
+      newReleases(quiet, s.slice().sort((a, b) => b.weight - a.weight).slice(0, 24), n('new_releases')).catch(() => [] as Proposal[]),
+    ]);
 
-    // Le reste : des artistes nouveaux, répartis entre tes playlists (ou tes graines s'il n'y en a pas).
-    const rest = newCount - fresh.length;
-    if (groups.length >= 2 && rest > 0) {
-      const quota = quotas(new Map(groups.map((g) => [g.name, g.share])), rest);
-      // Toutes les playlists en même temps (les réponses déjà en cache reviennent tout de suite).
-      onProgress?.(tr('Choix des titres', 'Picking tracks'));
-      const active = groups.filter((g) => (quota.get(g.name) ?? 0) > 0);
-      const results = await Promise.all(
-        active.map((g) =>
-          recommend({ ...base, onProgress: undefined, seeds: g.seeds, count: quota.get(g.name) ?? 0, knownShare: 0 })
-            .then((picks) => picks.map((p) => ({ ...p, reason: `${g.name} · ${p.reason.charAt(0).toLowerCase()}${p.reason.slice(1)}` })))
-            .catch(() => [] as Proposal[]),
-        ),
-      );
-      // Deux playlists peuvent tomber sur le même titre : on garde le premier.
-      const seen = new Set<string>();
-      for (const p of results.flat()) {
-        if (seen.has(p.trackKey) || seen.has(p.id) || ex.excludedIds.has(p.id)) continue;
-        seen.add(p.trackKey);
-        seen.add(p.id);
-        fresh.push(p);
-      }
-      exclude(ex, fresh);
+    // Deux sources peuvent tomber sur le même titre : on garde le premier.
+    const seen = new Set<string>();
+    const picked: Proposal[] = [];
+    for (const p of [...main, ...sim, ...expl, ...fresh]) {
+      if (seen.has(p.trackKey) || seen.has(p.id)) continue;
+      seen.add(p.trackKey);
+      seen.add(p.id);
+      picked.push(p);
     }
-    if (fresh.length < newCount) {
-      const more = await recommend({ ...base, seeds: s, count: newCount - fresh.length, knownShare: 0 });
+    exclude(ex, picked);
+    // Une source a donné moins que prévu (pas de nouveauté ce mois-ci…) : les artistes proches complètent.
+    if (picked.length < total) {
+      const more = await recommend({ ...base, seeds: s, count: total - picked.length, knownShare: 0 }).catch(() => [] as Proposal[]);
       exclude(ex, more);
-      fresh.push(...more);
+      picked.push(...more);
     }
-    list = interleave(shuffle(fresh), known);
+    const known = picked.filter((p) => p.source === 'known');
+    list = interleave(shuffle(picked.filter((p) => p.source !== 'known')), known).slice(0, total);
   }
   if (!list.length) throw new Error(tr('Pas de titre trouvé pour le moment. Vérifie ta connexion.', 'No tracks found for now. Check your connection.'));
   await save(batch, 'weekly', list);
@@ -671,7 +630,8 @@ export async function cleanup(): Promise<{ kept: number; deleted: number }> {
 
 export async function scheduleMonday() {
   if (Platform.OS === 'web') return;
-  if ((await getMeta('notif_v1')) === 'ok') return;
+  // v2 : le texte ne donne plus le nombre de titres (il se règle maintenant).
+  if ((await getMeta('notif_v2')) === 'ok') return;
   const perm = await Notifications.requestPermissionsAsync();
   if (!perm.granted) return;
   await Notifications.setNotificationChannelAsync('lundi', {
@@ -680,7 +640,7 @@ export async function scheduleMonday() {
   });
   await Notifications.cancelAllScheduledNotificationsAsync();
   await Notifications.scheduleNotificationAsync({
-    content: { title: 'JukeBox', body: tr(`Ta sélection de la semaine est prête : ${WEEKLY_COUNT} titres à écouter.`, `Your picks for the week are ready: ${WEEKLY_COUNT} tracks to listen to.`) },
+    content: { title: 'JukeBox', body: tr('Ta sélection de la semaine est prête.', 'Your picks for the week are ready.') },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
       weekday: 2,
@@ -689,5 +649,5 @@ export async function scheduleMonday() {
       channelId: 'lundi',
     },
   });
-  await setMeta('notif_v1', 'ok');
+  await setMeta('notif_v2', 'ok');
 }

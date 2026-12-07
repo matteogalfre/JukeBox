@@ -9,7 +9,8 @@
 import * as dz from './deezer';
 import { tr } from './i18n';
 import * as lb from './listenbrainz';
-import { rotate } from './gout';
+import { rotate, type Source } from './gout';
+import { inWaves } from './vagues';
 import { artistKey, isLive, trackKey } from './norm';
 
 export type Seed = { key: string; name: string; weight: number };
@@ -49,6 +50,8 @@ export type Proposal = {
   reason: string;
   kind: 'new' | 'known';
   deezerArtistId: number;
+  /** D'où vient la proposition : sert à mesurer ce que tu gardes, source par source. */
+  source: Source;
 };
 
 /** Ton tri passé : artistes gardés / passés, et un facteur par genre (1 = neutre). */
@@ -79,6 +82,8 @@ export type RecoInput = {
   knownShare: number;
   /** Titres de la graine elle-même (découverte à la demande). */
   seedTracks?: number;
+  /** Places « aventure » : des artistes proches de tes artistes proches (comptées dans count). */
+  adventure?: number;
   onProgress?: (message: string) => void;
 };
 
@@ -96,7 +101,11 @@ export async function cached<T>(input: Pick<RecoInput, 'memo'>, key: string, max
   return value;
 }
 
-export async function resolve(input: Pick<RecoInput, 'cache'>, name: string, known?: Partial<ArtistInfo>): Promise<ArtistInfo> {
+export async function resolve(
+  input: Pick<RecoInput, 'cache'>,
+  name: string,
+  known?: Partial<ArtistInfo> & { albumId?: number },
+): Promise<ArtistInfo> {
   const key = artistKey(name);
   const cached = await input.cache.get(key);
   if (cached && Date.now() - cached.checkedAt < 6 * MONTH) {
@@ -113,7 +122,7 @@ export async function resolve(input: Pick<RecoInput, 'cache'>, name: string, kno
   };
   try {
     if (!info.deezerId) info.deezerId = (await dz.searchArtist(name))?.id ?? null;
-    if (info.deezerId && !info.genre) info.genre = await dz.artistGenre(info.deezerId);
+    if (info.deezerId && !info.genre) info.genre = await dz.artistGenre(info.deezerId, known?.albumId);
   } catch {
     // Deezer indisponible : on retentera au prochain passage.
     return info;
@@ -187,6 +196,7 @@ export function toProposal(
   genre: string | null,
   reason: string,
   kind: Proposal['kind'],
+  source: Source,
 ): Proposal {
   return {
     id,
@@ -203,6 +213,7 @@ export function toProposal(
     reason,
     kind,
     deezerArtistId: t.artist.id,
+    source,
   };
 }
 
@@ -221,11 +232,9 @@ export async function recommend(input: RecoInput): Promise<Proposal[]> {
   const totalW = capped.reduce((a, w) => a + w, 0) || 1;
 
   say(tr('Lecture de tes écoutes', 'Reading your listens'));
-  const seedInfos: (ArtistInfo & { w: number })[] = [];
-  for (const [i, s] of seeds.entries()) {
-    const info = await resolve(input, s.name);
-    seedInfos.push({ ...info, w: capped[i] / totalW });
-  }
+  const seedInfos: (ArtistInfo & { w: number })[] = await Promise.all(
+    seeds.map(async (s, i) => ({ ...(await resolve(input, s.name)), w: capped[i] / totalW })),
+  );
 
   // Profil de genres (pondéré par tes écoutes).
   const genreShare = new Map<string, number>();
@@ -244,20 +253,23 @@ export async function recommend(input: RecoInput): Promise<Proposal[]> {
   const known: Proposal[] = [];
   // Tes artistes les plus écoutés d'abord ; ceux dont tu passes souvent les titres, en dernier.
   const knownOrder = [...seedInfos].sort((a, b) => b.w * Math.pow(0.6, rejects(b.key)) - a.w * Math.pow(0.6, rejects(a.key)));
-  for (const s of knownOrder) {
-    if (known.length >= knownCount) break;
-    if (!s.deezerId) continue;
-    let tracks: dz.DzTrack[] = [];
-    try { tracks = await cached(input, `top20:${s.deezerId}`, 3 * DAY, () => dz.topTracks(s.deezerId!, 20)); } catch { continue; }
-    // Un titre par artiste écouté ; en découverte à la demande, plusieurs titres de l'artiste cherché.
-    const perArtist = input.seedTracks ?? 1;
-    for (let n = 0; n < perArtist && known.length < knownCount; n++) {
-      const pick = pickTrack(input, tracks, s.deezerId, taken);
-      if (!pick) break;
-      const reason = input.seedTracks ? tr(`De ${s.name}`, `By ${s.name}`) : tr(`Tu écoutes ${s.name}`, `You listen to ${s.name}`);
-      known.push(toProposal(pick.t, pick.id, pick.key, s.genre, reason, 'known'));
-      taken.add(pick.key);
-    }
+  // Un titre par artiste écouté ; en découverte à la demande, plusieurs titres de l'artiste cherché.
+  const perArtist = input.seedTracks ?? 1;
+  if (knownCount > 0) {
+    await inWaves(knownOrder, {
+      keep: (s) => !!s.deezerId && known.length < knownCount,
+      prep: (s) => cached(input, `top20:${s.deezerId}`, 10 * DAY, () => dz.topTracks(s.deezerId!, 20)),
+      use: (s, tracks) => {
+        for (let n = 0; n < perArtist && known.length < knownCount; n++) {
+          const pick = pickTrack(input, tracks, s.deezerId!, taken);
+          if (!pick) break;
+          const reason = input.seedTracks ? tr(`De ${s.name}`, `By ${s.name}`) : tr(`Tu écoutes ${s.name}`, `You listen to ${s.name}`);
+          known.push(toProposal(pick.t, pick.id, pick.key, s.genre, reason, 'known', 'known'));
+          taken.add(pick.key);
+        }
+        return known.length >= knownCount;
+      },
+    });
   }
 
   // S'il manque des titres « connus », les nouveaux artistes complètent.
@@ -283,21 +295,23 @@ export async function recommend(input: RecoInput): Promise<Proposal[]> {
     cands.set(key, c);
   };
 
-  for (const s of seedInfos.slice(0, Math.min(8, 2 + newCount))) {
-    if (s.deezerId) {
-      try {
-        const rel = await cached(input, `rel:${s.deezerId}`, 14 * DAY, () => dz.related(s.deezerId!));
-        rel.slice(0, 20).forEach((a, i) => add(a.name, 1 - i / 25, s, { deezerId: a.id }));
-      } catch { /* Deezer muet pour cet artiste */ }
-    }
-    const withId = await withMbid(input, s);
-    if (withId.mbid) {
-      try {
-        const sim = await cached(input, `sim:${withId.mbid}`, 14 * DAY, () => lb.similarArtists(withId.mbid!));
-        const max = sim[0]?.score || 1;
-        sim.slice(0, 30).forEach((a) => add(a.name, a.score / max, s, { mbid: a.mbid }));
-      } catch { /* ListenBrainz indisponible */ }
-    }
+  // Toutes les graines en même temps : Deezer, MusicBrainz et ListenBrainz avancent chacun à
+  // leur rythme. Les résultats sont ajoutés ensuite, dans l'ordre des graines.
+  const neighbours = await Promise.all(
+    seedInfos.slice(0, Math.min(8, 2 + newCount)).map(async (s) => {
+      const [rel, sim] = await Promise.all([
+        s.deezerId ? cached(input, `rel:${s.deezerId}`, 14 * DAY, () => dz.related(s.deezerId!)).catch(() => []) : Promise.resolve([]),
+        withMbid(input, s).then((withId) =>
+          withId.mbid ? cached(input, `sim:${withId.mbid}`, 14 * DAY, () => lb.similarArtists(withId.mbid!)).catch(() => []) : [],
+        ),
+      ]);
+      return { s, rel, sim };
+    }),
+  );
+  for (const { s, rel, sim } of neighbours) {
+    rel.slice(0, 20).forEach((a, i) => add(a.name, 1 - i / 25, s, { deezerId: a.id }));
+    const max = sim[0]?.score || 1;
+    sim.slice(0, 30).forEach((a) => add(a.name, a.score / max, s, { mbid: a.mbid }));
   }
 
   // Un artiste cité par les deux sources ou par plusieurs graines passe devant.
@@ -315,42 +329,90 @@ export async function recommend(input: RecoInput): Promise<Proposal[]> {
     }))
     .sort((a, b) => b.score - a.score);
 
-  const quota = quotas(genreShare, newCount);
+  const adventureCount = Math.min(input.adventure ?? 0, newCount);
+  const closeCount = newCount - adventureCount;
+  const quota = quotas(genreShare, closeCount);
   const perSeed = new Map<string, number>();
-  const maxPerSeed = Math.max(2, Math.ceil(newCount / 5));
+  const maxPerSeed = Math.max(2, Math.ceil(closeCount / 5));
   const leftovers: { p: Proposal }[] = [];
   let unknownGenre = 0;
-  let looked = 0;
+
+  // Un candidat prêt : son artiste sur Deezer (avec son genre) et ses titres phares. Les titres
+  // phares d'abord, pour lire le genre sur l'album du premier sans requête de plus.
+  const prepare = async (name: string, deezerId: number | null, mbid: string | null) => {
+    let id = deezerId;
+    if (!id) id = (await resolve(input, name, { mbid })).deezerId;
+    if (!id) return null;
+    const tracks = await cached(input, `top15:${id}`, 10 * DAY, () => dz.topTracks(id!, 15));
+    const info = await resolve(input, name, { deezerId: id, mbid, albumId: tracks[0]?.album?.id });
+    return { info: { ...info, deezerId: id }, tracks };
+  };
 
   say(tr('Choix des titres', 'Picking tracks'));
-  for (const c of ranked) {
-    if (result.length >= newCount || looked >= Math.min(45, 8 + newCount * 4)) break;
-    if ((perSeed.get(c.via) ?? 0) >= maxPerSeed) continue;
-    looked += 1;
-    const info = await resolve(input, c.name, { deezerId: c.deezerId, mbid: c.mbid });
-    if (!info.deezerId) continue;
-    let tracks: dz.DzTrack[] = [];
-    try { tracks = await cached(input, `top15:${info.deezerId}`, 3 * DAY, () => dz.topTracks(info.deezerId!, 15)); } catch { continue; }
-    const pick = pickTrack(input, tracks, info.deezerId, taken);
-    if (!pick) continue;
-    const p = toProposal(pick.t, pick.id, pick.key, info.genre, tr(`Proche de ${c.via}`, `Similar to ${c.via}`), 'new');
-    const g = info.genre;
-    const room = g ? (quota.get(g) ?? 0) : unknownGenre < 2 ? 1 : 0;
-    if (room > 0) {
-      if (g) quota.set(g, room - 1); else unknownGenre += 1;
-      result.push(p);
-      taken.add(pick.key);
-      perSeed.set(c.via, (perSeed.get(c.via) ?? 0) + 1);
-    } else {
-      leftovers.push({ p });
-    }
-  }
+  await inWaves(ranked, {
+    limit: Math.min(45, 8 + closeCount * 4),
+    keep: (c) => result.length < closeCount && (perSeed.get(c.via) ?? 0) < maxPerSeed,
+    prep: (c) => prepare(c.name, c.deezerId, c.mbid),
+    use: (c, { info, tracks }) => {
+      const pick = pickTrack(input, tracks, info.deezerId!, taken);
+      if (!pick) return;
+      const p = toProposal(pick.t, pick.id, pick.key, info.genre, tr(`Proche de ${c.via}`, `Similar to ${c.via}`), 'new', 'artists');
+      const g = info.genre;
+      const room = g ? (quota.get(g) ?? 0) : unknownGenre < 2 ? 1 : 0;
+      if (room > 0) {
+        if (g) quota.set(g, room - 1); else unknownGenre += 1;
+        result.push(p);
+        taken.add(pick.key);
+        perSeed.set(c.via, (perSeed.get(c.via) ?? 0) + 1);
+      } else {
+        leftovers.push({ p });
+      }
+      return result.length >= closeCount;
+    },
+  });
   // Places restantes : les meilleurs candidats hors quota.
   for (const { p } of leftovers) {
-    if (result.length >= newCount) break;
+    if (result.length >= closeCount) break;
     if (taken.has(p.trackKey)) continue;
     result.push(p);
     taken.add(p.trackKey);
+  }
+
+  // --- Aventure : un cran plus loin, les artistes proches de tes artistes proches ---
+  if (adventureCount > 0) {
+    say(tr('Un peu d’aventure', 'A bit of adventure'));
+    const firstRing = new Set(ranked.map((c) => c.key));
+    const hubs = ranked.filter((c) => c.deezerId).slice(0, 6);
+    const rings = await Promise.all(
+      hubs.map((h) => cached(input, `rel:${h.deezerId}`, 14 * DAY, () => dz.related(h.deezerId!)).catch(() => [] as dz.DzArtist[])),
+    );
+    const far = new Map<string, { name: string; deezerId: number; score: number; via: string }>();
+    rings.forEach((rel, i) =>
+      rel.slice(0, 15).forEach((a, j) => {
+        const key = artistKey(a.name);
+        if (!key || firstRing.has(key) || seedKeys.has(key) || input.ownedArtists.has(key) || blocked.has(key)) return;
+        const e = far.get(key) ?? { name: a.name, deezerId: a.id, score: 0, via: hubs[i].name };
+        e.score += hubs[i].score * (1 - j / 20);
+        far.set(key, e);
+      }),
+    );
+    const farRanked = [...far.values()]
+      .map((f) => ({ ...f, score: f.score * Math.pow(0.6, input.recentArtists?.get(artistKey(f.name)) ?? 0) }))
+      .sort((a, b) => b.score - a.score);
+    const adventure: Proposal[] = [];
+    await inWaves(farRanked, {
+      limit: adventureCount * 4 + 4,
+      keep: () => adventure.length < adventureCount,
+      prep: (f) => prepare(f.name, f.deezerId, null),
+      use: (f, { info, tracks }) => {
+        const pick = pickTrack(input, tracks, info.deezerId!, taken);
+        if (!pick) return;
+        adventure.push(toProposal(pick.t, pick.id, pick.key, info.genre, tr(`Plus loin que ${f.via}`, `One step past ${f.via}`), 'new', 'adventure'));
+        taken.add(pick.key);
+        return adventure.length >= adventureCount;
+      },
+    });
+    result.push(...adventure);
   }
 
   // Mélange : un titre « connu » tous les 3 environ.
