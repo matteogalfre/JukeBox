@@ -13,6 +13,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ensureMonday } from '../lib/semaine';
 import { colors } from '../theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -40,6 +41,7 @@ export default function Root() {
   // La notification du lundi ouvre directement le tri.
   useEffect(() => {
     if (Platform.OS === 'web') return;
+    ensureMonday().catch(() => undefined);
     const sub = Notifications.addNotificationResponseReceivedListener(() => router.navigate('/'));
     return () => sub.remove();
   }, []);

@@ -2,14 +2,14 @@
   "expo": {
     "name": "JukeBox",
     "slug": "jukebox",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "jukebox",
     "userInterfaceStyle": "dark",
     "android": {
       "package": "com.matteogalfre.jukebox",
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "backgroundColor": "#CCFF4D",
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -32,7 +32,7 @@
         {
           "recordAudioAndroid": false,
           "microphonePermission": false,
-          "enableBackgroundPlayback": false
+          "enableBackgroundPlayback": true
         }
       ],
       "expo-image",

@@ -22,6 +22,20 @@ export type DzTrack = {
 };
 type List<T> = { data?: T[]; error?: unknown };
 
+// Deezer renvoie environ 2,5 Ko par titre (liens, tailles d'image, contributeurs…). Ces réponses
+// sont gardées en base : on n'en retient que ce qui sert.
+const leanTrack = (t: DzTrack): DzTrack => ({
+  id: t.id,
+  title: t.title,
+  title_version: t.title_version,
+  duration: t.duration,
+  rank: t.rank,
+  preview: t.preview,
+  readable: t.readable,
+  artist: { id: t.artist?.id, name: t.artist?.name },
+  album: { id: t.album?.id, title: t.album?.title, cover_medium: t.album?.cover_medium, cover_xl: t.album?.cover_xl },
+});
+
 export async function searchArtist(name: string): Promise<DzArtist | null> {
   const res = await get<List<DzArtist>>(`/search/artist?q=${encodeURIComponent(name)}&limit=25`);
   const key = artistKey(name);
@@ -42,12 +56,12 @@ export async function searchAny(query: string): Promise<{ artists: DzArtist[]; t
 
 export async function topTracks(artistId: number, limit = 15): Promise<DzTrack[]> {
   const res = await get<List<DzTrack>>(`/artist/${artistId}/top?limit=${limit}`);
-  return res.data ?? [];
+  return (res.data ?? []).map(leanTrack);
 }
 
 export async function related(artistId: number): Promise<DzArtist[]> {
   const res = await get<List<DzArtist>>(`/artist/${artistId}/related?limit=25`);
-  return res.data ?? [];
+  return (res.data ?? []).map((a) => ({ id: a.id, name: a.name }));
 }
 
 export async function track(id: number | string): Promise<DzTrack | null> {
@@ -75,7 +89,8 @@ export async function searchTrack(artist: string, title: string): Promise<DzTrac
   const a = artistKey(artist);
   const t = titleKey(title);
   const same = (res.data ?? []).filter((x) => artistKey(x.artist?.name) === a && titleKey(x.title) === t);
-  return same.find((x) => x.readable !== false && x.preview) ?? null;
+  const hit = same.find((x) => x.readable !== false && x.preview);
+  return hit ? leanTrack(hit) : null;
 }
 
 export type DzAlbumLite = {
@@ -90,11 +105,13 @@ export type DzAlbumLite = {
 /** Derniers albums, EP et singles d'un artiste (les plus récents d'abord). */
 export async function artistAlbums(artistId: number, limit = 8): Promise<DzAlbumLite[]> {
   const res = await get<List<DzAlbumLite>>(`/artist/${artistId}/albums?limit=${limit}`);
-  return res.data ?? [];
+  return (res.data ?? []).map((a) => ({
+    id: a.id, title: a.title, release_date: a.release_date, record_type: a.record_type, cover_medium: a.cover_medium, cover_xl: a.cover_xl,
+  }));
 }
 
 /** Titres d'un album, avec leur popularité (`rank`) et leur extrait. */
 export async function albumTracks(albumId: number): Promise<DzTrack[]> {
   const res = await get<List<DzTrack>>(`/album/${albumId}/tracks?limit=50`);
-  return res.data ?? [];
+  return (res.data ?? []).map(leanTrack);
 }

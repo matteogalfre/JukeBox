@@ -55,12 +55,15 @@ export default function Reglages() {
 
   const tidy = async () => {
     const r = await cleanup();
+    const spared = !r.paused ? '' : r.paused === 'access'
+      ? tr(' Rien n’est supprimé tant que l’accès aux notifications est coupé.', ' Nothing gets deleted while notification access is off.')
+      : tr(' Rien n’est supprimé : aucune écoute notée ces derniers jours.', ' Nothing gets deleted: no listens recorded these last few days.');
     Alert.alert(
       tr('Ménage', 'Clean-up'),
       tr(
         `${r.kept} ${pl(r.kept, 'titre rangé', 'titres rangés')}, ${r.deleted} ${pl(r.deleted, 'supprimé', 'supprimés')}.`,
         `${r.kept} ${pl(r.kept, 'track', 'tracks')} moved to your library, ${r.deleted} deleted.`,
-      ),
+      ) + spared,
     );
   };
 

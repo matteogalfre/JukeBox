@@ -34,9 +34,10 @@ The app is in English and French and follows your phone's language.
 - [x] Five ways to find them: close artists, songs people play after yours, new releases from your artists, a step further out, and your ListenBrainz Weekly Exploration
 - [x] Learns which of these work for you and gives them more room
 - [x] A new selection takes seconds, not a minute
-- [x] Sort with a swipe: right to keep, left to pass, or tap "I already have it". The preview starts by itself
+- [x] Sort with a swipe: right to keep, left to pass, or tap "I already have it". The preview starts by itself, and keeps playing if the screen turns off
 - [x] Kept songs download over Wi-Fi only, as 320 kbps mp3 with title, artist, album, year and cover, into `Music/JukeBox/Découvertes`
-- [x] The following Monday, a song you played in full twice moves to `Music/JukeBox`. Never played in full, it's deleted
+- [x] The following Monday, a song you played in full twice moves to `Music/JukeBox`. Never played in full, it's deleted (never while listen tracking is off)
+- [x] Songs you didn't get to sort come back at the top of the next selection
 - [x] Learns from your sorting: how fast you passed a song, whether you opened it on YouTube, whether you kept listening afterwards
 - [x] Song by song suggestions: what people play right after your favourite songs (ListenBrainz)
 - [x] Optional ListenBrainz account: your full listens are sent there, and your personal Weekly Exploration joins the Monday selection

@@ -4,13 +4,14 @@ import { Platform } from 'react-native';
 import Ecoute from '../../modules/ecoute';
 import Telechargeur, { type DownloadJob } from '../../modules/telechargeur';
 import { DEMO } from '../data/demo';
-import { artistCache, db, getMeta, memo, setMeta, transaction, type Decision, type ProposalRow } from './db';
+import { artistCache, db, getMeta, memo, purgeCache, setMeta, transaction, type Decision, type ProposalRow } from './db';
 import * as dz from './deezer';
 import { importListens, syncLibrary, syncPlaylists } from './ecoutes';
 import { tr } from './i18n';
 import { allocate, decay, genreFactor, isBlocked, liked, listenValue, rotate, verdictScore, type Source } from './gout';
 import { submitListens } from './listenbrainz';
 import { artistKey, trackKey, weekKey } from './norm';
+import { carryOver, fate, pauseReason, type Pause } from './menage';
 import { newReleases } from './nouveautes';
 import { recommend, type Feedback, type Proposal, type Seed } from './reco';
 import { exploration, similarTracks, type TrackRef } from './titres';
@@ -217,10 +218,11 @@ async function exclusions() {
     if (!artist || !title) continue;
     ownedTitles.set(artist, [...(ownedTitles.get(artist) ?? []), title]);
   }
-  // Artistes déjà proposés ces 4 dernières semaines sans être gardés : place aux autres.
+  // Artistes passés ces 4 dernières semaines : place aux autres. Une carte pas encore triée ne
+  // compte pas contre son artiste.
   const recentArtists = new Map<string, number>();
   for (const r of prop) {
-    if (r.created_at < Date.now() - 28 * DAY || r.decision === 'keep' || r.decision === 'have') continue;
+    if (r.created_at < Date.now() - 28 * DAY || r.decision !== 'reject') continue;
     recentArtists.set(r.artist_key, (recentArtists.get(r.artist_key) ?? 0) + 1);
   }
   return {
@@ -233,15 +235,29 @@ async function exclusions() {
   };
 }
 
-async function save(batch: string, source: 'weekly' | 'search', list: Proposal[]) {
+type Leftover = { id: string; artist_key: string; created_at: number; position: number };
+
+/** Cartes des sélections du lundi passées (4 semaines au plus) jamais triées. */
+async function leftovers(): Promise<Leftover[]> {
+  return (await db()).getAllAsync<Leftover>(
+    "SELECT id, artist_key, created_at, position FROM proposals WHERE source = 'weekly' AND decision IS NULL AND created_at >= ?",
+    Date.now() - 28 * DAY,
+  );
+}
+
+/** `carried` : cartes déjà en base, remises en tête de cette fournée. */
+async function save(batch: string, source: 'weekly' | 'search', list: Proposal[], carried: Leftover[] = []) {
   const now = Date.now();
   await transaction(async (d) => {
+    for (const [i, c] of carried.entries()) {
+      await d.runAsync('UPDATE proposals SET batch = ?, position = ? WHERE id = ?', batch, i, c.id);
+    }
     for (const [i, p] of list.entries()) {
       await d.runAsync(
         `INSERT OR IGNORE INTO proposals (id, batch, source, position, created_at, title, artist, artist_key, track_key,
            album, duration_s, cover, cover_medium, genre, reason, kind, deezer_artist_id, origin)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        p.id, batch, source, i, now, p.title, p.artist, p.artistKey, p.trackKey, p.album, p.durationS,
+        p.id, batch, source, carried.length + i, now, p.title, p.artist, p.artistKey, p.trackKey, p.album, p.durationS,
         p.cover, p.coverMedium, p.genre, p.reason, p.kind, p.deezerArtistId, p.source,
       );
     }
@@ -310,16 +326,22 @@ const SOURCE_BASE: Partial<Record<Source, number>> = { artists: 45, tracks: 25, 
 
 async function generate(batch: string, onProgress?: (m: string) => void) {
   let list: Proposal[];
+  let carried: Leftover[] = [];
   if (demoMode) {
     list = DEMO;
   } else {
     const say = onProgress ?? (() => undefined);
     say(tr('Lecture de tes écoutes', 'Reading your listens'));
-    const [{ seeds: s }, ex, fb, refs, lbUser, stats, total] = await Promise.all([
-      seeds(), exclusions(), feedback(), favoriteTracks(), getMeta('lb_user'), sourceStats(), weeklyCount(),
+    const [{ seeds: s }, ex, fb, refs, lbUser, stats, wanted, unsorted] = await Promise.all([
+      seeds(), exclusions(), feedback(), favoriteTracks(), getMeta('lb_user'), sourceStats(), weeklyCount(), leftovers(),
     ]);
     if (!s.length) throw new Error(tr("Aucun artiste trouvé sur le téléphone. Vérifie l'accès à ta musique dans les réglages.", 'No artists found on the phone. Check music access in Settings.'));
-    const base = { ...ex, feedback: fb, blockedArtists: blocked(fb), cache: artistCache, memo };
+    // Les cartes que tu n'as pas eu le temps de trier reviennent en tête, et comptent dans le total.
+    carried = carryOver(unsorted, wanted);
+    const total = wanted - carried.length;
+    const block = blocked(fb);
+    for (const c of carried) block.add(c.artist_key); // pas deux fois le même artiste
+    const base = { ...ex, feedback: fb, blockedArtists: block, cache: artistCache, memo };
     const quiet = { ...base, onProgress: undefined };
 
     // 30 % de titres d'artistes que tu as déjà ; le reste réparti entre les sources de
@@ -368,7 +390,7 @@ async function generate(batch: string, onProgress?: (m: string) => void) {
     list = interleave(shuffle(picked.filter((p) => p.source !== 'known')), known).slice(0, total);
   }
   if (!list.length) throw new Error(tr('Pas de titre trouvé pour le moment. Vérifie ta connexion.', 'No tracks found for now. Check your connection.'));
-  await save(batch, 'weekly', list);
+  await save(batch, 'weekly', list, carried);
   await setMeta('batch_current', batch);
 }
 
@@ -384,6 +406,7 @@ export async function ensureWeek(onProgress?: (m: string) => void): Promise<stri
   onProgress?.(tr('Rangement de la semaine passée', 'Tidying up last week'));
   await refresh(true);
   await cleanup();
+  await purgeCache().catch(() => undefined);
   await generate(week, onProgress);
   await setMeta('batch_week', week);
   return week;
@@ -532,6 +555,8 @@ export function refresh(force = false): Promise<void> {
 
 async function doRefresh(force: boolean) {
   if (demoMode) return;
+  // Suivi coupé en ce moment : noté, pour que le ménage laisse ensuite une vraie semaine d'écoute.
+  if (Ecoute && !Ecoute.hasAccess()) await setMeta('tracking_gap_at', String(Date.now()));
   await importListens();
   await sendToListenBrainz().catch(() => undefined);
   await syncDownloads();
@@ -595,15 +620,18 @@ async function syncDownloads() {
 }
 
 /**
- * Ménage du lundi, pour les découvertes téléchargées depuis au moins 6 jours :
- * - écoutée en entier 2 fois → rejoint ta bibliothèque (Music/JukeBox) ;
- * - écoutée en entier 1 fois → on lui laisse une semaine de plus, puis elle est gardée ;
- * - jamais écoutée en entier (passée ou ignorée) → supprimée.
+ * Ménage du lundi, pour les découvertes téléchargées depuis au moins 6 jours (règles dans
+ * menage.ts). Rien n'est supprimé quand le suivi des écoutes ne marche pas : tout aurait l'air
+ * « jamais écouté ». `paused` dit pourquoi, s'il y avait quelque chose à supprimer.
  */
-export async function cleanup(): Promise<{ kept: number; deleted: number }> {
-  const res = { kept: 0, deleted: 0 };
-  if (!Telechargeur) return res;
+export async function cleanup(): Promise<{ kept: number; deleted: number; paused: Pause | null }> {
+  const res = { kept: 0, deleted: 0, paused: null as Pause | null };
+  if (!Telechargeur || !Ecoute) return res;
   const d = await db();
+  const last = await d.getFirstAsync<{ at: number | null }>('SELECT MAX(ended_at) AS at FROM listens');
+  const pause = pauseReason(Ecoute.hasAccess(), last?.at ?? null);
+  if (pause) await setMeta('tracking_gap_at', String(Date.now()));
+  const gapAt = Number((await getMeta('tracking_gap_at')) ?? 0);
   const rows = await d.getAllAsync<ProposalRow>(
     "SELECT * FROM proposals WHERE dl_status = 'done' AND outcome IS NULL AND uri IS NOT NULL AND dl_at < ?",
     Date.now() - 6 * DAY,
@@ -613,19 +641,37 @@ export async function cleanup(): Promise<{ kept: number; deleted: number }> {
       "SELECT COUNT(*) AS full FROM listens WHERE track_key = ? AND kind = 'listen' AND started_at >= ?",
       row.track_key, row.dl_at ?? 0,
     );
-    const full = c?.full ?? 0;
-    const weeks = (Date.now() - (row.dl_at ?? 0)) / (7 * DAY);
-    if (full >= 2 || (full === 1 && weeks >= 1.85)) {
+    const fullListens = c?.full ?? 0;
+    const what = fate({ downloadedAt: row.dl_at ?? 0, fullListens, pause, gapAt });
+    if (what === 'library') {
       await Telechargeur.moveMedia(row.uri!, LIBRARY_DIR);
       await d.runAsync("UPDATE proposals SET outcome = 'library', outcome_at = ? WHERE id = ?", Date.now(), row.id);
       res.kept += 1;
-    } else if (full === 0) {
+    } else if (what === 'delete') {
       await Telechargeur.deleteMedia(row.uri!);
       await d.runAsync("UPDATE proposals SET outcome = 'deleted', outcome_at = ? WHERE id = ?", Date.now(), row.id);
       res.deleted += 1;
+    } else if (pause && fullListens === 0) {
+      res.paused = pause;
     }
   }
+  await setMeta('cleanup_paused', res.paused ?? '');
   return res;
+}
+
+/** Le dernier ménage a-t-il épargné des titres faute de suivi fiable ? (pour prévenir à l'écran) */
+export async function cleanupPaused(): Promise<Pause | null> {
+  return ((await getMeta('cleanup_paused')) || null) as Pause | null;
+}
+
+/**
+ * Au lancement : (re)programme le rappel du lundi si l'autorisation est déjà donnée. Sans ça, un
+ * rappel d'une ancienne version garde son ancien texte, et il manque après une restauration.
+ */
+export async function ensureMonday() {
+  if (Platform.OS === 'web' || !(await Notifications.getPermissionsAsync()).granted) return;
+  if (!(await Notifications.getAllScheduledNotificationsAsync()).length) await setMeta('notif_v2', '');
+  await scheduleMonday();
 }
 
 export async function scheduleMonday() {

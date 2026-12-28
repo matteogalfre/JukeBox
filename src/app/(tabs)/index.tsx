@@ -1,14 +1,17 @@
 // La sélection de la semaine.
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Ecoute from '../../../modules/ecoute';
 import Acces, { useAccess } from '../../components/Acces';
 import BatchView from '../../components/BatchView';
 import { Empty, PrimaryButton, Wordmark } from '../../components/ui';
 import { locale, tr } from '../../lib/i18n';
-import { demoMode, ensureWeek, refresh, regenerate, weeklyCount } from '../../lib/semaine';
-import { colors, fonts, space, TAB_BAR_SPACE } from '../../theme';
+import type { Pause } from '../../lib/menage';
+import { weekKey } from '../../lib/norm';
+import { cleanupPaused, demoMode, ensureWeek, refresh, regenerate, weeklyCount } from '../../lib/semaine';
+import { colors, fonts, radius, space, TAB_BAR_SPACE } from '../../theme';
 
 function weekLabel(batch: string) {
   const d = new Date(`${batch.slice(0, 10)}T12:00:00`);
@@ -27,14 +30,21 @@ export default function Semaine() {
   }, []);
   const ready = !!access && access.music;
 
+  const [paused, setPaused] = useState<Pause | null>(null);
+  const preparing = useRef(false);
+
   const prepare = useCallback(async () => {
+    if (preparing.current) return;
+    preparing.current = true;
     setError(null);
     setProgress(tr('Préparation de la sélection', 'Getting your picks ready'));
     try {
       setWeek(await ensureWeek(setProgress));
+      setPaused(await cleanupPaused());
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      preparing.current = false;
       setProgress(null);
     }
   }, []);
@@ -55,7 +65,11 @@ export default function Semaine() {
     useCallback(() => {
       if (!ready) return;
       refresh().catch(() => undefined);
-      if (!week) prepare();
+      // Pas encore de sélection, ou celle d'une semaine passée (appli restée ouverte depuis).
+      const stale = () => !week?.startsWith(weekKey());
+      if (stale()) prepare();
+      const sub = AppState.addEventListener('change', (state) => state === 'active' && stale() && prepare());
+      return () => sub.remove();
     }, [ready, week, prepare]),
   );
 
@@ -82,6 +96,25 @@ export default function Semaine() {
           <>
             <Text style={styles.h1}>{tr('Cette semaine', 'This week')}</Text>
             <Text style={styles.lead}>{week ? (week.includes('+') ? tr(`Nouvelle sélection, semaine du ${weekLabel(week)}`, `New picks, week of ${weekLabel(week)}`) : tr(`Sélection du ${weekLabel(week)}`, `Picks for ${weekLabel(week)}`)) : demoMode ? tr('Démo', 'Demo') : ' '}</Text>
+            {access && !access.listening ? (
+              <Pressable style={styles.notice} onPress={() => Ecoute?.openAccessSettings()} accessibilityRole="button">
+                <Text style={styles.noticeText}>
+                  {tr(
+                    'Le suivi de tes écoutes est coupé. Aucune découverte ne sera supprimée en attendant. Touche ici pour redonner l’accès aux notifications.',
+                    'Listen tracking is off. No discovery will be deleted in the meantime. Tap here to turn notification access back on.',
+                  )}
+                </Text>
+              </Pressable>
+            ) : paused === 'silent' ? (
+              <View style={styles.notice}>
+                <Text style={styles.noticeText}>
+                  {tr(
+                    'Aucune écoute notée ces derniers jours : tes découvertes sont gardées une semaine de plus.',
+                    'No listens recorded these last few days: your discoveries are kept one more week.',
+                  )}
+                </Text>
+              </View>
+            ) : null}
             {progress ? (
               <View style={styles.loading}>
                 <ActivityIndicator color={colors.accent} />
@@ -104,6 +137,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   h1: { fontFamily: fonts.displayHeavy, fontSize: 36, color: colors.text, letterSpacing: -1, marginTop: 22 },
   lead: { fontFamily: fonts.medium, fontSize: 14, color: colors.muted, marginTop: 2, marginBottom: 18, lineHeight: 20 },
+  notice: { padding: 14, marginBottom: 16, borderRadius: radius.md, backgroundColor: colors.goldSoft },
+  noticeText: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 19, color: colors.gold },
   loading: { alignItems: 'center', gap: 10, paddingVertical: 80 },
   loadingText: { fontFamily: fonts.semibold, fontSize: 15, color: colors.text },
   loadingHint: { fontFamily: fonts.regular, fontSize: 13, color: colors.dim },

@@ -184,3 +184,26 @@ export const memo: Memo = {
     await (await db()).runAsync('INSERT OR REPLACE INTO cache (key, value, at) VALUES (?, ?, ?)', key, value, Date.now());
   },
 };
+
+// Durée de vie la plus longue de chaque sorte de réponse gardée (voir les appels à `cached`).
+const CACHE_DAYS: [prefix: string, days: number][] = [['rec:', 90], ['dzt:', 30], ['mbid:', 30], ['albumtracks:', 30]];
+const CACHE_DAYS_DEFAULT = 14;
+
+/**
+ * Vide les réponses réseau périmées et rend la place. Sans ça la base grossit chaque semaine, et
+ * au-delà de 25 Mo Android arrête de la sauvegarder : tout serait perdu en changeant de téléphone.
+ */
+export function purgeCache(now = Date.now()): Promise<void> {
+  const run = async () => {
+    const d = await db();
+    const age = CACHE_DAYS.map(([prefix, days]) => `WHEN key LIKE '${prefix}%' THEN ${days}`).join(' ');
+    await d.runAsync(`DELETE FROM cache WHERE at < ? - 86400000 * (CASE ${age} ELSE ${CACHE_DAYS_DEFAULT} END)`, now);
+    const free = (await d.getFirstAsync<{ freelist_count: number }>('PRAGMA freelist_count'))?.freelist_count ?? 0;
+    const pages = (await d.getFirstAsync<{ page_count: number }>('PRAGMA page_count'))?.page_count ?? 0;
+    // Dans la même file que les transactions : VACUUM est refusé pendant l'une d'elles.
+    if (free > pages / 4) await d.execAsync('VACUUM');
+  };
+  const p = queue.then(run, run);
+  queue = p.catch(() => undefined);
+  return p;
+}
