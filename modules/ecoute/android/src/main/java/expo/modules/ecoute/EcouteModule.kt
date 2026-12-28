@@ -84,7 +84,12 @@ class EcouteModule : Module() {
       }
     }
 
-    // Écoutes enregistrées depuis le dernier appel (lignes JSON), puis le fichier est vidé.
+    // Écran allumé ? Android met l'appli en arrière-plan aussi bien quand l'écran s'éteint que
+    // quand on passe à une autre appli : c'est ce qui permet de distinguer les deux.
+    Function("screenOn") {
+      (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+    }
+
     // Pendant le tri : true avant chaque extrait (sans effet si déjà pris), false en quittant.
     Function("holdFocus") { on: Boolean ->
       if (on) hold() else release()
@@ -94,6 +99,7 @@ class EcouteModule : Module() {
       release()
     }
 
+    // Écoutes enregistrées depuis le dernier appel (lignes JSON), puis le fichier est vidé.
     Function("drain") {
       EcouteService.drain(context)
     }

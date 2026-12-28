@@ -20,6 +20,7 @@ type EcouteNative = {
   batteryUnrestricted(): boolean;
   openBatterySettings(): void;
   holdFocus(on: boolean): void;
+  screenOn(): boolean;
   drain(): string;
   nowPlaying(): NowPlaying | null;
   trackedPackages(): string[];

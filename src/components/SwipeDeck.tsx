@@ -3,6 +3,9 @@
 //
 // Pendant le tri, l'appli garde un focus audio durable (module ecoute) : Samsung Music reste en
 // pause au lieu de reprendre entre deux extraits.
+//
+// Écran éteint, l'extrait continue (service de lecture d'expo-audio, avec le titre et la pause
+// sur l'écran verrouillé). En passant à une autre appli, il se met en pause et reprend au retour.
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { Image } from 'expo-image';
@@ -42,6 +45,14 @@ function holdFocus(on: boolean) {
   try { Ecoute?.holdFocus(on); } catch { /* module plus ancien : pas grave */ }
 }
 
+function screenOn() {
+  try { return Ecoute?.screenOn() ?? true; } catch { return true; }
+}
+
+// Le lecteur affiché sur l'écran verrouillé : un seul à la fois, or l'onglet Semaine et l'onglet
+// Chercher ont chacun le leur.
+let onLockScreen: object | null = null;
+
 const THRESHOLD = 110;
 
 function badge(row: ProposalRow) {
@@ -66,15 +77,53 @@ export default function SwipeDeck({ rows, total, onDecide }: Props) {
   const heard = useRef(0);
   const youtube = useRef(false);
 
+  // Parti sur une autre appli : rien ne démarre avant le retour.
+  const away = useRef(false);
+  const resume = useRef(false);
+
   const start = () => {
+    if (away.current) {
+      resume.current = true;
+      return;
+    }
     holdFocus(true);
+    // Activé appli ouverte : Android refuse de lancer ce service une fois l'écran éteint.
+    if (Platform.OS === 'android' && current) {
+      const metadata = { title: current.title, artist: current.artist, albumTitle: current.album, artworkUrl: current.cover_medium || undefined };
+      try {
+        if (onLockScreen === player) player.updateLockScreenMetadata(metadata);
+        else player.setActiveForLockScreen(true, metadata);
+        onLockScreen = player;
+      } catch { /* l'extrait se lit quand même, écran allumé */ }
+    }
     player.play();
   };
+  // L'écoute d'AppState vit plus longtemps qu'une carte : elle doit relancer la carte en cours.
+  const startRef = useRef(start);
+  startRef.current = start;
 
   useEffect(() => {
-    setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false, interruptionMode: 'doNotMix' }).catch(() => undefined);
-    // L'appli passe en arrière-plan : on rend la main (l'extrait est coupé par expo-audio).
-    const sub = AppState.addEventListener('change', (state) => state !== 'active' && holdFocus(false));
+    setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: 'doNotMix' }).catch(() => undefined);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        away.current = false;
+        if (resume.current) startRef.current();
+        resume.current = false;
+        return;
+      }
+      // Écran éteint : l'extrait continue. Autre appli : pause, et on rend la main sur le son.
+      if (away.current || !screenOn()) return;
+      away.current = true;
+      try {
+        resume.current = player.playing;
+        player.pause();
+        if (onLockScreen === player) {
+          player.clearLockScreenControls();
+          onLockScreen = null;
+        }
+      } catch { /* lecteur déjà libéré */ }
+      holdFocus(false);
+    });
     // Pas de pause ici : au démontage, le lecteur est déjà libéré (y toucher fait planter Android).
     return () => {
       sub.remove();
